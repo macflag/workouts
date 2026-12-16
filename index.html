@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Workouts">
+<meta name="theme-color" content="#111113">
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<title>Workouts</title>
+<style>
+  :root {
+    --bg: #111113; --panel: #1c1c1f; --panel-2: #29292e; --line: #2e2e33;
+    --text: #f5f5f7; --muted: #a9a9b0; --warn: #f2c14e; --rest: #d1d1d6;
+    --accent: #2f8ce6; --on: #06121f; --ink: #62adf7;
+  }
+  /* Phase colours match the workout cards. --on = text on the colour, --ink = the colour as text. */
+  [data-phase=BASE] { --accent: #2f8ce6; --on: #06121f; --ink: #62adf7; }
+  [data-phase=BUILD] { --accent: #f28c1e; --on: #1d0f00; --ink: #f7a64e; }
+  [data-phase=SPECIALTY] { --accent: #e03131; --on: #ffffff; --ink: #ff7b7b; }
+  [data-phase=RECOVERY] { --accent: #34c062; --on: #03180a; --ink: #4fd67c; }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { height: 100%; background: var(--bg); }
+  body {
+    margin: 0; height: 100vh; height: 100dvh; overflow: hidden;
+    display: flex; flex-direction: column;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    font-size: 17px; line-height: 1.35;
+    touch-action: manipulation; -webkit-user-select: none; user-select: none;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  button:disabled { opacity: .3; cursor: default; }
+  [hidden] { display: none !important; }
+  h1, h2, h3, p { margin: 0; }
+
+  .view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .bar {
+    flex-shrink: 0; display: flex; align-items: center; gap: 8px;
+    padding: calc(env(safe-area-inset-top) + 8px) 12px 8px;
+  }
+  .ico {
+    width: 44px; height: 44px; border-radius: 22px; background: var(--panel-2);
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .ico svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .grow { flex: 1; min-width: 0; text-align: center; }
+  .pillbtn { min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--panel-2); font-size: 15px; font-weight: 600; }
+
+  /* ---- Plan page ---- */
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 4px 16px 20px; }
+  .inner { max-width: 620px; margin: 0 auto; }
+  .when { color: var(--muted); font-size: 16px; font-weight: 600; }
+  .when b { color: var(--ink); }
+  h1 { font-size: 31px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; margin-top: 2px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .pill { font-size: 13px; font-weight: 700; padding: 5px 11px; border-radius: 14px; border: 1.5px solid #6e6e73; color: #d1d1d6; }
+  .pill.ph { background: var(--accent); border-color: var(--accent); color: var(--on); }
+  .pill.rec { background: #34c062; border-color: #34c062; color: #03180a; }
+  .pill.tp { border-color: var(--warn); color: var(--warn); }
+  .tip { color: var(--ink); font-weight: 600; font-size: 16px; }
+  .rows { list-style: none; margin: 14px 0 0; padding: 0 14px; background: var(--panel); border-radius: 16px; }
+  .rows li { display: flex; align-items: center; gap: 10px; padding: 12px 0; }
+  .rows li + li { border-top: 1px solid var(--line); }
+  .rows .k { width: 32px; flex-shrink: 0; color: var(--ink); font-weight: 800; font-size: 18px; }
+  .rows .b { flex: 1; min-width: 0; }
+  .rows .n { font-weight: 600; font-size: 18px; line-height: 1.25; }
+  .rows .s { color: var(--muted); font-size: 15px; }
+  .rows .v { text-align: right; flex-shrink: 0; font-weight: 800; font-size: 19px; }
+  .rows .v small { display: block; font-weight: 500; font-size: 13px; color: var(--muted); }
+  .rows li.skip * { color: #85858c; font-weight: 500; }
+  .foot { flex-shrink: 0; padding: 10px 16px calc(env(safe-area-inset-bottom) + 12px); border-top: 1px solid var(--line); }
+  .big {
+    display: block; width: 100%; max-width: 620px; margin: 0 auto; min-height: 60px; border-radius: 18px;
+    background: var(--accent); color: var(--on); font-size: 20px; font-weight: 800;
+  }
+  .big:active { filter: brightness(.85); }
+  .plain { display: block; width: 100%; max-width: 620px; margin: 4px auto 0; min-height: 44px; color: var(--muted); font-size: 16px; font-weight: 600; }
+
+  /* ---- Workout page ---- */
+  .prog { display: flex; gap: 3px; padding: 0 16px; flex-shrink: 0; }
+  .prog i { flex: 1; height: 5px; border-radius: 3px; background: var(--panel-2); overflow: hidden; }
+  .prog i::after { content: ""; display: block; height: 100%; width: var(--p, 0%); background: var(--accent); }
+  .jump { min-height: 44px; padding: 0 10px; font-weight: 700; font-size: 16px; }
+  .jump small { display: block; font-weight: 500; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stage {
+    flex: 1; min-height: 0; overflow-y: auto; padding: 8px 16px;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; gap: 10px;
+  }
+  .clock { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
+  .ring { position: relative; width: min(58vw, 33vh, 270px); aspect-ratio: 1; flex-shrink: 0; }
+  .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 7; stroke: var(--panel-2); }
+  .ring .arc { stroke: var(--accent); stroke-linecap: round; }
+  .rest .ring .arc { stroke: var(--rest); }
+  .ring .in { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .eyebrow { font-size: 15px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); }
+  .rest .eyebrow { color: var(--rest); }
+  .time { font-size: min(19vw, 11vh, 84px); font-weight: 800; line-height: 1.05; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .time.long { font-size: min(15vw, 9vh, 68px); }
+  .of { font-size: 15px; color: var(--muted); min-height: 20px; }
+  .paused .time { opacity: .45; }
+  .side { width: 60px; height: 60px; border-radius: 30px; background: var(--panel-2); font-weight: 700; font-size: 17px; flex-shrink: 0; line-height: 1.1; }
+  .side small { display: block; font-size: 11px; font-weight: 600; color: var(--muted); }
+
+  .now { width: 100%; max-width: 560px; text-align: center; }
+  .lab { font-size: 14px; font-weight: 700; color: var(--muted); }
+  .now h2 { font-size: 30px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+  .now .sch { font-size: 19px; font-weight: 600; color: var(--ink); margin-top: 3px; }
+  .loadrow { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 8px; }
+  .loadrow .w { min-width: 128px; }
+  .loadrow .w b { display: block; font-size: 32px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .loadrow .w span { font-size: 15px; color: var(--muted); }
+  .adj { min-width: 56px; height: 48px; padding: 0 8px; border-radius: 24px; background: var(--panel-2); font-weight: 700; font-size: 16px; }
+  .now .note { color: var(--muted); font-size: 16px; margin-top: 8px; }
+
+  .next {
+    width: 100%; max-width: 560px; background: var(--panel); border-radius: 16px; padding: 11px 16px;
+    display: flex; align-items: center; gap: 12px; text-align: left;
+  }
+  .next .b { flex: 1; min-width: 0; }
+  .next .n { font-size: 19px; font-weight: 700; line-height: 1.2; }
+  .next .s { font-size: 15px; color: var(--muted); }
+  .next .v { font-size: 19px; font-weight: 800; text-align: right; flex-shrink: 0; }
+  .next .v small { display: block; font-size: 13px; font-weight: 500; color: var(--muted); }
+
+  .ctrl { flex-shrink: 0; display: flex; gap: 10px; padding: 8px 16px calc(env(safe-area-inset-bottom) + 12px); }
+  .ctrl .big { flex: 1; min-height: 68px; margin: 0; }
+  .rest .ctrl .big { background: var(--panel-2); color: var(--text); }
+  .step { width: 68px; min-height: 68px; border-radius: 18px; background: var(--panel-2); font-size: 13px; font-weight: 600; }
+  .step svg { display: block; width: 22px; height: 22px; margin: 0 auto 2px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .flash { animation: flash .5s ease-out 2; }
+  @keyframes flash { from { background: var(--accent); } to { background: var(--bg); } }
+  @media (prefers-reduced-motion: reduce) { .flash { animation-duration: .01s; } }
+
+  /* ---- Finish page ---- */
+  .fin { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center; }
+  .fin .time { font-size: 72px; }
+
+  /* ---- Sheets ---- */
+  .shade { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet {
+    width: 100%; max-width: 620px; max-height: 86dvh; overflow-y: auto; overscroll-behavior: contain;
+    background: var(--panel); border-radius: 22px 22px 0 0; padding: 18px 16px calc(env(safe-area-inset-bottom) + 16px);
+  }
+  .sheet h2 { font-size: 22px; font-weight: 800; }
+  .sheet > p { color: var(--muted); font-size: 16px; margin: 6px 0 10px; }
+  .sheet h3 { font-size: 15px; color: var(--muted); font-weight: 700; margin: 18px 0 2px; }
+  .set { display: flex; align-items: center; gap: 10px; min-height: 60px; border-top: 1px solid var(--line); }
+  .set .b { flex: 1; min-width: 0; }
+  .set .b small { display: block; font-size: 14px; color: var(--muted); }
+  .set .val { min-width: 58px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .rnd { width: 44px; height: 44px; border-radius: 22px; background: var(--panel-2); font-size: 22px; font-weight: 600; line-height: 1; }
+  .pick { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 4px; text-align: left; border-top: 1px solid var(--line); }
+  .pick .dot { width: 10px; height: 10px; border-radius: 5px; background: var(--accent); flex-shrink: 0; }
+  .pick .b { flex: 1; min-width: 0; font-weight: 600; }
+  .pick .b small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
+  .pick .r { color: var(--muted); font-size: 15px; font-weight: 600; }
+  .pick.cur { background: var(--panel-2); border-radius: 12px; border-color: transparent; padding: 6px 10px; }
+  .sheet .big, .sheet .alt { margin-top: 12px; }
+  .alt { display: block; width: 100%; min-height: 54px; border-radius: 16px; background: var(--panel-2); font-weight: 700; font-size: 17px; }
+
+  @media (max-height: 700px) {
+    .now h2 { font-size: 25px; } .now .note { font-size: 14px; margin-top: 4px; }
+    .loadrow .w b { font-size: 26px; } .ctrl .big, .step { min-height: 58px; }
+  }
+</style>
+</head>
+<body>
+
+<section class="view" id="plan" hidden>
+  <div class="bar">
+    <button class="ico" id="prevDay" type="button" aria-label="Previous workout"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button class="ico" id="nextDay" type="button" aria-label="Next workout"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    <div class="grow"></div>
+    <button class="pillbtn" id="allBtn" type="button">All workouts</button>
+    <button class="ico" id="setBtn" type="button" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
+  </div>
+  <div class="scroll"><div class="inner" id="card"></div></div>
+  <div class="foot">
+    <button class="big" id="startBtn" type="button">Start</button>
+    <button class="plain" id="undoDone" type="button" hidden>Mark as not done</button>
+  </div>
+</section>
+
+<section class="view" id="play" hidden>
+  <div class="bar">
+    <button class="ico" id="quitBtn" type="button" aria-label="End workout"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div class="grow"><button class="jump" id="jumpBtn" type="button"><span id="where"></span><small id="total"></small></button></div>
+    <button class="ico" id="pauseBtn" type="button" aria-label="Pause"><svg viewBox="0 0 24 24" id="pauseIco"><path d="M8 5v14M16 5v14"/></svg></button>
+  </div>
+  <div class="prog" id="prog"></div>
+  <div class="stage">
+    <div class="clock">
+      <button class="side" id="less" type="button"></button>
+      <div class="ring">
+        <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="55"/><circle class="arc" id="arc" cx="60" cy="60" r="55" pathLength="100" stroke-dasharray="100 100"/></svg>
+        <div class="in"><div class="eyebrow" id="eyebrow"></div><div class="time" id="time" role="timer"></div><div class="of" id="of"></div></div>
+      </div>
+      <button class="side" id="more" type="button"></button>
+    </div>
+    <div class="now" id="now"></div>
+    <div class="next" id="next"></div>
+  </div>
+  <div class="ctrl">
+    <button class="step" id="backBtn" type="button"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Back</button>
+    <button class="big" id="mainBtn" type="button"></button>
+    <button class="step" id="skipBtn" type="button"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>Skip</button>
+  </div>
+</section>
+
+<section class="view" id="finish" hidden>
+  <div class="fin"><div class="eyebrow">Workout done</div><div class="time" id="finTime"></div><p class="when" id="finWhat"></p></div>
+  <div class="foot"><button class="big" id="finBtn" type="button">Back to the plan</button></div>
+</section>
+
+<div class="shade" id="shade" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+
+<script src="plan.js"></script>
+<script>
+(function () {
+  'use strict';
+  var P = window.PLAN, W = P.workouts, KEY = 'workouts.v1';
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+
+  /* ---------- Saved on the phone ---------- */
+  var REST = { heavy: 150, pair: 90, pull: 120, hold: 45, change: 15 };
+  var S = { rest: {}, sound: true, lift: {}, pull: [], hold: {}, done: {}, run: null };
+  try { Object.assign(S, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
+  S.rest = Object.assign({}, REST, S.rest);
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+
+  /* A change made on one day holds from that day on, until it is changed again. */
+  function dated(arr, date, dflt) {
+    var v = dflt;
+    (arr || []).forEach(function (e) { if (e.from <= date) v = e.v; });
+    return v;
+  }
+  function setDated(arr, date, v) {
+    arr = (arr || []).filter(function (e) { return e.from < date; });
+    arr.push({ from: date, v: v });
+    return arr;
+  }
+
+  function loadOf(r, w) { return Math.max(P.bar, Math.min(P.bar + 2 * sum(P.plates), r.load + dated(S.lift[r.lift], w.date, 0))); }
+  function sum(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
+  function platesFor(lb) {
+    var s = (lb - P.bar) / 2, a = [];
+    P.plates.forEach(function (p) { if (s >= p) { a.push(p); s -= p; } });
+    return s > 0 ? 'doesn’t match your plates' : a.length ? 'per side ' + a.join(' + ') : 'empty bar';
+  }
+  function pullReps(w) { return dated(S.pull, w.date, P.pullReps); }
+  function holdBase(key) { return S.hold[key] != null ? S.hold[key] : P.holds[key]; }
+  function holdSecs(r) {
+    var b = holdBase(r.hold);
+    if (b == null) return null;
+    var t = b + (r.off || 0), cap = P.holdCap[r.hold];
+    if (cap) t = Math.min(t, Math.max(cap, b));
+    if (r.easy) t = Math.round(t / 2 / 5) * 5; // "well short of your time"
+    return Math.max(5, t);
+  }
+  function atCap(r) { var b = holdBase(r.hold), c = P.holdCap[r.hold]; return !!c && !r.easy && b != null && b + (r.off || 0) >= c; }
+
+  /* ---------- Words ---------- */
+  function mmss(s) { s = Math.max(0, s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function secs(s) { return s < 60 || s % 60 && s < 100 ? s + ' s' : mmss(s); }
+  function fmtDate(d, long) { return new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: long ? 'long' : 'short', month: 'short', day: 'numeric' }); }
+  function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function away(d) {
+    var n = Math.round((new Date(d + 'T12:00:00') - new Date(today() + 'T12:00:00')) / 864e5);
+    return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : n > 1 ? 'In ' + n + ' days' : -n + ' days ago';
+  }
+  function amount(r, w) {
+    if (r.mode === 'max') return 'as many as you can';
+    if (r.mode === 'time') return r.range;
+    if (r.mode === 'hold') { var h = holdSecs(r); return h == null ? 'set your time' : secs(h); }
+    if (r.reps === 'pull') return pullReps(w) + ' reps';
+    if (r.reps === 'short') return '2 reps short of failure';
+    return r.reps + ' reps';
+  }
+  function scheme(r, w) {
+    if (r.mode === 'hold' && holdSecs(r) == null) return r.sets + ' sets' + (r.side ? ' per side' : '') + ', time not set yet';
+    var t = r.mode === 'time' || r.mode === 'max' ? (r.mode === 'max' ? '1 set' : amount(r, w))
+      : r.sets + (r.reps === 'short' ? ' sets, 2 reps short' : ' × ' + amount(r, w).replace(' reps', ''));
+    if (r.side || r.each) t += ' per side';
+    if (r.rpe) t += ' at RPE ' + r.rpe;
+    return t;
+  }
+  function weight(r, w) {
+    if (r.lift) return { v: loadOf(r, w) + ' lb', s: platesFor(loadOf(r, w)) };
+    if (r.kit) { var m = r.kit.match(/^(\d+ lb) (.*)$/); return { v: m[1], s: m[2] }; }
+    return null;
+  }
+
+  /* ---------- Turn a workout into steps ---------- */
+  function groups(w) {
+    var out = [];
+    w.rows.forEach(function (r, ri) {
+      if (r.skip) return;
+      var g = /^[A-Z]\d/.test(r.k) ? r.k[0] : r.k, last = out[out.length - 1];
+      if (last && last.g === g) last.items.push(ri); else out.push({ g: g, items: [ri] });
+    });
+    return out;
+  }
+  function restKind(w, g) {
+    var rs = g.items.map(function (i) { return w.rows[i]; });
+    if (rs.some(function (r) { return r.reps === 'pull' || r.mode === 'max'; })) return 'pull';
+    if (rs.some(function (r) { return r.mode === 'hold'; })) return 'hold';
+    if (rs[0].mode === 'time') return 'change';
+    return rs.length > 1 ? 'pair' : 'heavy';
+  }
+  function buildSteps(w) {
+    var st = [], gs = groups(w);
+    gs.forEach(function (g) {
+      var rk = restKind(w, g), holds = rk === 'hold';
+      var n = Math.max.apply(null, g.items.map(function (i) { return w.rows[i].sets; }));
+      for (var s = 1; s <= n; s++) {
+        g.items.forEach(function (ri, x) {
+          var r = w.rows[ri], sides = r.side ? ['Left', 'Right'] : [''];
+          sides.forEach(function (sd, y) {
+            if (y) st.push({ t: 'rest', kind: 'change', label: 'Switch sides', r: ri });
+            st.push({ t: r.mode, r: ri, set: s, side: sd });
+          });
+          if (holds && x < g.items.length - 1) st.push({ t: 'rest', kind: 'change', label: 'Get ready', r: ri });
+        });
+        st.push({ t: 'rest', kind: rk, label: rk === 'change' ? 'Get ready' : 'Rest', r: g.items[g.items.length - 1] });
+      }
+    });
+    st.pop(); // nothing to rest for after the last set
+    return st;
+  }
+
+  /* ---------- Plan page ---------- */
+  var cur = 0;
+  function nextUp() {
+    var t = today(), i = W.findIndex(function (w) { return w.date >= t && !S.done[w.id]; });
+    return i < 0 ? W.length - 1 : i;
+  }
+  function show(id) { ['plan', 'play', 'finish'].forEach(function (v) { $(v).hidden = v !== id; }); }
+
+  function renderPlan() {
+    var w = W[cur], d = S.done[w.id], running = S.run && S.run.id === w.id;
+    document.body.dataset.phase = w.phase;
+    var h = '<p class="when">' + fmtDate(w.date, true) + ' · <b>' + (d ? 'Done in ' + d.mins + ' min' : away(w.date)) + '</b></p>' +
+      '<h1>' + esc(w.title) + '</h1><div class="pills"><span class="pill">Week ' + w.week + ' of ' + w.of + '</span><span class="pill ph">' + w.phaseName + '</span>' +
+      (w.rec && w.phase !== 'RECOVERY' ? '<span class="pill rec">Recovery</span>' : '') + (w.taper ? '<span class="pill tp">Taper</span>' : '') +
+      '<span class="pill">About ' + w.mins + ' min</span></div><p class="tip">' + esc(w.tip) + '</p><ul class="rows">';
+    w.rows.forEach(function (r) {
+      if (r.skip) { h += '<li class="skip"><span class="k">' + r.k + '</span><div class="b"><div class="n">' + esc(r.name) + '</div><div class="s">Skip</div></div></li>'; return; }
+      var v = weight(r, w);
+      h += '<li><span class="k">' + r.k + '</span><div class="b"><div class="n">' + esc(r.name) + '</div><div class="s">' + esc(scheme(r, w)) + (r.opt ? ' · optional' : '') + '</div></div>' +
+        (v ? '<div class="v">' + v.v + '<small>' + esc(v.s) + '</small></div>' : '') + '</li>';
+    });
+    $('card').innerHTML = h + '</ul>';
+    $('prevDay').disabled = cur === 0; $('nextDay').disabled = cur === W.length - 1;
+    $('startBtn').textContent = running ? 'Resume workout' : d ? 'Do it again' : 'Start workout';
+    $('undoDone').hidden = !d;
+  }
+  function go(i) { cur = Math.max(0, Math.min(W.length - 1, i)); renderPlan(); document.querySelector('#plan .scroll').scrollTop = 0; }
+
+  /* ---------- Running a workout ----------
+     S.run = { id, i, begun, off, t0, dur, held }
+       t0   when this step started (ms)     dur  its length in seconds, null = counts up
+       held ms already on the clock while paused, null = running
+       off  ms spent paused in total, kept out of the workout time */
+  var w, steps, ticker, beeped, lock;
+
+  function elapsedMs() { var r = S.run; return r.held != null ? r.held : Date.now() - r.t0; }
+  function stepDur(s) {
+    if (s.t === 'rest') return S.rest[s.kind];
+    if (s.t === 'hold') return holdSecs(w.rows[s.r]);
+    if (s.t === 'time') return w.rows[s.r].secs;
+    return null;
+  }
+  function enter(i, t0) {
+    var r = S.run;
+    if (i >= steps.length) return finish();
+    r.i = Math.max(0, i); r.t0 = t0 || Date.now(); r.held = null; r.dur = stepDur(steps[r.i]); r.pausedAt = null;
+    if (steps[r.i].t === 'max' && r.max == null) r.max = P.pullReps + 2;
+    beeped = null; save(); renderPlay();
+  }
+  function leaveStep() {
+    var s = steps[S.run.i];
+    if (s.t === 'max') S.pull = setDated(S.pull, w.date, Math.max(3, S.run.max - 3));
+  }
+  function forward() { leaveStep(); enter(S.run.i + 1); }
+  function pause(on) {
+    var r = S.run;
+    if (on && r.held == null) { r.held = Date.now() - r.t0; r.pausedAt = Date.now(); }
+    else if (!on && r.held != null) { r.t0 = Date.now() - r.held; r.off += Date.now() - (r.pausedAt || Date.now()); r.held = null; r.pausedAt = null; }
+    save(); renderPlay();
+  }
+
+  function start(fresh) {
+    w = W[cur]; steps = buildSteps(w);
+    if (fresh || !S.run || S.run.id !== w.id) S.run = { id: w.id, i: 0, begun: Date.now(), off: 0, t0: Date.now(), dur: null, held: null };
+    audioOn(); wake(true); show('play');
+    if (S.run.i >= steps.length) S.run.i = 0;
+    if (fresh) enter(0); else { beeped = null; renderPlay(); }
+    clearInterval(ticker); ticker = setInterval(tick, 200);
+  }
+  function stop() { clearInterval(ticker); ticker = null; wake(false); }
+  function finish() {
+    var ms = Date.now() - S.run.begun - S.run.off;
+    S.done[w.id] = { at: Date.now(), mins: Math.max(1, Math.round(ms / 6e4)) };
+    S.run = null; save(); stop();
+    $('finTime').textContent = mmss(Math.round(ms / 1000));
+    $('finWhat').textContent = w.title + ', ' + fmtDate(w.date);
+    show('finish'); tone(1320, .5);
+  }
+
+  function tick() {
+    var r = S.run; if (!r) return;
+    var ms = elapsedMs(), s = steps[r.i];
+    if (r.dur != null && r.held == null) {
+      var left = r.dur * 1000 - ms, sec = Math.ceil(left / 1000);
+      if (left <= 0) {
+        var late = -left > 2500, end = r.t0 + r.dur * 1000;
+        if (!late) { tone(1320, .45); flash(); }
+        if (r.i + 1 >= steps.length) return finish();
+        var nx = steps[r.i + 1];
+        // Back from another app after the clock ran out: a set keeps its true time, a hold waits for you.
+        enter(r.i + 1, late && (nx.t === 'reps' || nx.t === 'max') ? end : 0);
+        if (late && (nx.t === 'hold' || nx.t === 'time')) pause(true);
+        return;
+      }
+      if (sec <= 3 && beeped !== sec) { beeped = sec; tone(880, .12); }
+    }
+    paintClock(ms);
+  }
+
+  function paintClock(ms) {
+    var r = S.run, d = r.dur, t = d == null ? Math.floor(ms / 1000) : Math.ceil((d * 1000 - ms) / 1000), txt = mmss(t);
+    if ($('time').textContent !== txt) $('time').textContent = txt;
+    $('time').classList.toggle('long', txt.length > 4);
+    var p = d == null ? 0 : Math.max(0, Math.min(100, 100 - ms / d / 10));
+    $('arc').style.strokeDasharray = p + ' 100'; $('arc').style.opacity = p > .3 ? 1 : 0;
+    $('total').textContent = mmss(Math.floor((Date.now() - r.begun - r.off - (r.pausedAt ? Date.now() - r.pausedAt : 0)) / 1000)) + ' total';
+  }
+
+  function nextWork(i) { for (; i < steps.length; i++) if (steps[i].t !== 'rest') return i; return -1; }
+  function setLine(s) {
+    var r = w.rows[s.r], a = [];
+    if (r.sets > 1) a.push('Set ' + s.set + ' of ' + r.sets);
+    if (s.side) a.push(s.side + ' side');
+    a.push(amount(r, w) + (r.each ? ' per side' : ''));
+    if (r.rpe) a.push('RPE ' + r.rpe);
+    return a.join(' · ');
+  }
+
+  function renderPlay() {
+    var r = S.run, s = steps[r.i], rest = s.t === 'rest', ni = rest ? nextWork(r.i) : r.i, m = steps[ni], row = w.rows[m.r];
+    document.body.dataset.phase = w.phase;
+    $('play').classList.toggle('rest', rest); $('play').classList.toggle('paused', r.held != null);
+    $('eyebrow').textContent = r.held != null ? 'Paused' : rest ? s.label : s.t === 'hold' ? 'Hold' : s.t === 'time' ? 'Roll' : s.t === 'max' ? 'Max test' : 'Set ' + s.set;
+    $('of').textContent = r.dur != null ? 'of ' + mmss(r.dur) : 'set time';
+
+    // buttons either side of the clock: length of this rest, or of this hold
+    var adj = rest ? 15 : s.t === 'hold' ? 5 : 0;
+    ['less', 'more'].forEach(function (id, k) {
+      var b = $(id); b.style.visibility = adj ? '' : 'hidden';
+      b.innerHTML = (k ? '+' : '−') + adj + '<small>sec</small>';
+      b.setAttribute('aria-label', (k ? 'Add ' : 'Take off ') + adj + ' seconds');
+      b.disabled = !!k && s.t === 'hold' && atCap(row);
+    });
+
+    var v = weight(row, w), h = '<p class="lab">' + (rest ? 'Next' : 'Now') + '</p><h2>' + esc(row.name) + '</h2><p class="sch">' + esc(setLine(m)) + '</p>';
+    var pull = row.reps === 'pull', max = row.mode === 'max', btn = function (act, txt, lab) { return '<button class="adj" type="button" data-act="' + act + '" aria-label="' + lab + '">' + txt + '</button>'; };
+    if (row.lift) h += '<div class="loadrow">' + btn('-lb', '−10', 'Take off 10 pounds') + '<div class="w"><b>' + v.v + '</b><span>' + esc(v.s) + '</span></div>' + btn('+lb', '+10', 'Add 10 pounds') + '</div>';
+    else if (pull) h += '<div class="loadrow">' + btn('-rep', '−1', 'One rep fewer') + '<div class="w"><b>' + pullReps(w) + '</b><span>reps per set</span></div>' + btn('+rep', '+1', 'One rep more') + '</div>';
+    else if (max && !rest) h += '<div class="loadrow">' + btn('-max', '−1', 'One rep fewer') + '<div class="w"><b>' + r.max + '</b><span>reps you got</span></div>' + btn('+max', '+1', 'One rep more') + '</div>';
+    else if (v) h += '<div class="loadrow"><div class="w"><b>' + v.v + '</b><span>' + esc(v.s) + '</span></div></div>';
+    var note = row.note || '';
+    if (row.lift && loadOf(row, w) !== row.load) note = 'Plan says ' + row.load + ' lb. Your change is saved. ' + note;
+    if (row.mode === 'hold' && atCap(row)) note = 'At 60 s, put your arms overhead instead of adding time.';
+    if (max && !rest) note = 'Then Friday’s sets are ' + Math.max(3, r.max - 3) + ' reps each (max minus 3). ' + note;
+    if (row.opt) note = 'Optional. ' + note;
+    $('now').innerHTML = h + (note ? '<p class="note">' + esc(note) + '</p>' : '');
+
+    // the next different movement, so the bar can be loaded while resting
+    var ui = steps.findIndex(function (x, i) { return i > ni && x.t !== 'rest' && x.r !== m.r; }), nb = $('next');
+    if (ui < 0) nb.innerHTML = '<div class="b"><p class="lab">Coming up</p><p class="n">Finish</p></div>';
+    else {
+      var u = steps[ui], ur = w.rows[u.r], uv = weight(ur, w);
+      nb.innerHTML = '<div class="b"><p class="lab">Coming up</p><p class="n">' + esc(ur.name) + '</p><p class="s">' + esc(setLine(u)) + '</p></div>' +
+        (uv ? '<div class="v">' + uv.v + '<small>' + esc(uv.s) + '</small></div>' : '');
+    }
+
+    $('mainBtn').textContent = r.held != null ? 'Resume' : rest ? 'Start now' : s.t === 'reps' || s.t === 'max' ? 'Set done' : 'Pause';
+    $('backBtn').disabled = r.i === 0;
+    $('pauseIco').innerHTML = r.held != null ? '<path d="M8 5l11 7-11 7z"/>' : '<path d="M8 5v14M16 5v14"/>';
+    $('pauseBtn').setAttribute('aria-label', r.held != null ? 'Resume' : 'Pause');
+
+    var active = w.rows.map(function (x, i) { return x.skip ? -1 : i; }).filter(function (i) { return i >= 0; });
+    $('where').textContent = 'Movement ' + (active.indexOf(m.r) + 1) + ' of ' + active.length;
+    $('prog').innerHTML = active.map(function (ri) {
+      var mine = steps.map(function (x, i) { return x.t !== 'rest' && x.r === ri ? i : -1; }).filter(function (i) { return i >= 0; });
+      var dn = mine.filter(function (i) { return i < r.i; }).length;
+      return '<i style="--p:' + Math.round(dn / mine.length * 100) + '%"></i>';
+    }).join('');
+    paintClock(elapsedMs());
+  }
+
+  $('mainBtn').onclick = function () {
+    audioOn();
+    var r = S.run, s = steps[r.i];
+    if (r.held != null) return pause(false);
+    if (s.t === 'hold' || s.t === 'time') return pause(true);
+    forward();
+  };
+  $('skipBtn').onclick = function () { audioOn(); settle(); enter(S.run.i + 1); };
+  $('backBtn').onclick = function () { settle(); enter(S.run.i - 1); };
+  $('pauseBtn').onclick = function () { pause(S.run.held == null); };
+  /* Moving on while paused: count that pause before the clock resets. */
+  function settle() { var r = S.run; if (r.pausedAt) { r.off += Date.now() - r.pausedAt; r.pausedAt = null; } }
+  function nudge(dir) {
+    var r = S.run, s = steps[r.i];
+    if (s.t === 'rest') r.dur = Math.max(Math.ceil(elapsedMs() / 1000) + 1, r.dur + dir * 15);
+    else if (s.t === 'hold') {
+      var row = w.rows[s.r], was = holdSecs(row), want = Math.max(5, was + dir * 5);
+      if (!row.easy) S.hold[row.hold] = want - (row.off || 0);
+      r.dur = Math.max(Math.ceil(elapsedMs() / 1000) + 1, want);
+    }
+    beeped = null; save(); renderPlay();
+  }
+  $('less').onclick = function () { nudge(-1); };
+  $('more').onclick = function () { nudge(1); };
+  $('now').onclick = function (e) {
+    var b = e.target.closest('[data-act]'); if (!b) return;
+    var up = b.dataset.act[0] === '+' ? 1 : -1, what = b.dataset.act.slice(1), r = S.run, i = nextWork(r.i), row = w.rows[steps[i].r];
+    if (what === 'lb') { var to = loadOf(row, w) + up * 10; if (to >= P.bar && to <= P.bar + 2 * sum(P.plates)) S.lift[row.lift] = setDated(S.lift[row.lift], w.date, to - row.load); }
+    if (what === 'rep') S.pull = setDated(S.pull, w.date, Math.max(1, pullReps(w) + up));
+    if (what === 'max') r.max = Math.max(0, r.max + up);
+    save(); renderPlay();
+  };
+
+  /* ---------- Sound, screen ---------- */
+  var ac;
+  function audioOn() {
+    if (!S.sound) return;
+    try {
+      // "ambient" lets the beeps play over music instead of stopping it
+      if (navigator.audioSession) navigator.audioSession.type = 'ambient';
+      if (ac && ac.state === 'closed') ac = null;
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state !== 'running') ac.resume().catch(function () {});
+    } catch (e) {}
+  }
+  function tone(f, len) {
+    if (!S.sound || !ac || ac.state !== 'running') return;
+    var o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+    o.frequency.value = f; o.connect(g); g.connect(ac.destination);
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.6, t + .015);
+    g.gain.setValueAtTime(.6, t + len * .7); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+    o.start(t); o.stop(t + len + .02);
+  }
+  function flash() { var p = $('play'); p.classList.remove('flash'); void p.offsetWidth; p.classList.add('flash'); }
+  function wake(on) {
+    if (!on) { if (lock) lock.release().catch(function () {}); lock = null; return; }
+    if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { lock = l; }, function () {});
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) return;
+    if (S.run && ticker) { wake(true); audioOn(); tick(); }
+    else if (!$('plan').hidden) renderPlan();
+  });
+
+  /* ---------- Sheets ---------- */
+  function open(html) { $('sheet').innerHTML = html; $('shade').hidden = false; $('sheet').scrollTop = 0; }
+  function close() { $('shade').hidden = true; $('sheet').onclick = null; }
+  $('shade').onclick = function (e) { if (e.target === $('shade')) close(); };
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+
+  function stepper(id, name, sub, val) {
+    return '<div class="set"><div class="b">' + esc(name) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div><button class="rnd" type="button" data-s="' + id + '" data-d="-1" aria-label="Less: ' + esc(name) + '">−</button>' +
+      '<div class="val" data-v="' + id + '">' + val + '</div><button class="rnd" type="button" data-s="' + id + '" data-d="1" aria-label="More: ' + esc(name) + '">+</button></div>';
+  }
+  function onStep(fn, other) {
+    $('sheet').onclick = function (e) {
+      var b = e.target.closest('[data-s]');
+      if (b) { $('sheet').querySelector('[data-v="' + b.dataset.s + '"]').textContent = fn(b.dataset.s, +b.dataset.d); return; }
+      var a = e.target.closest('[data-go]'); if (a) other(a.dataset.go, a);
+    };
+  }
+
+  /* Hold times that aren't on record: ask once, before the first workout that needs them. */
+  function askHolds(then) {
+    var need = W[cur].rows.filter(function (r) { return r.mode === 'hold' && holdBase(r.hold) == null; });
+    if (!need.length) return then();
+    var val = {}; need.forEach(function (r) { val[r.hold] = 45; });
+    open('<h2>How long are you holding these today?</h2><p>The cards only say “week 1 + 25 s”, so the app needs the real number once. It adds the planned 5 s a week from here.</p>' +
+      need.map(function (r) { return stepper(r.hold, r.name, '', '45 s'); }).join('') + '<button class="big" type="button" data-go="ok">Save and start</button>');
+    onStep(function (id, d) { val[id] = Math.max(10, val[id] + d * 5); return val[id] + ' s'; }, function () {
+      need.forEach(function (r) { S.hold[r.hold] = (r.easy ? val[r.hold] * 2 : val[r.hold]) - (r.off || 0); });
+      save(); close(); then();
+    });
+  }
+
+  function settings() {
+    var R = [['heavy', 'Front squat, deadlift, press', 15], ['pair', 'After a pair of lifts', 15], ['pull', 'Pull-ups', 15], ['hold', 'Between holds and rounds', 5], ['change', 'Switching sides or movements', 5]];
+    open('<h2>Settings</h2><h3>Rest times</h3>' + R.map(function (r) { return stepper(r[0], r[1], '', mmss(S.rest[r[0]])); }).join('') +
+      '<h3>Sound</h3><div class="set"><div class="b">Beeps<small>The phone’s silent mode mutes them</small></div><button class="pillbtn" type="button" data-go="sound">' + (S.sound ? 'On' : 'Off') + '</button></div>' +
+      '<h3>Your changes</h3><div class="set"><div class="b">Loads, reps and hold times<small>Go back to what the plan says</small></div><button class="pillbtn" type="button" data-go="reset">Reset</button></div>' +
+      '<button class="big" type="button" data-go="ok">Done</button>');
+    onStep(function (id, d) {
+      var by = R.find(function (r) { return r[0] === id; })[2];
+      S.rest[id] = Math.max(5, Math.min(600, S.rest[id] + d * by)); save(); return mmss(S.rest[id]);
+    }, function (go, el) {
+      if (go === 'sound') { S.sound = !S.sound; save(); el.textContent = S.sound ? 'On' : 'Off'; if (S.sound) { audioOn(); setTimeout(function () { tone(880, .15); }, 150); } }
+      else if (go === 'reset') {
+        if (el.dataset.sure) { S.lift = {}; S.pull = []; S.hold = {}; save(); el.textContent = 'Done'; el.disabled = true; renderPlan(); }
+        else { el.dataset.sure = 1; el.textContent = 'Tap again to reset'; }
+      } else close();
+    });
+  }
+
+  function allWorkouts() {
+    var t = today(), up = nextUp();
+    open('<h2>All workouts</h2>' + W.map(function (x, i) {
+      return '<button class="pick' + (i === cur ? ' cur' : '') + '" type="button" data-phase="' + x.phase + '" data-go="' + i + '"><span class="dot"></span><span class="b">' + fmtDate(x.date) + '<small>' + esc(x.title) + '</small></span><span class="r">' +
+        (S.done[x.id] ? '✓ Done' : i === up && x.date >= t ? 'Next up' : x.date < t ? 'Missed' : '') + '</span></button>';
+    }).join(''));
+    onStep(null, function (i) { close(); go(+i); });
+    var c = $('sheet').querySelector('.cur'); if (c) c.scrollIntoView({ block: 'center' });
+  }
+
+  function jump() {
+    var here = steps[nextWork(S.run.i)].r;
+    open('<h2>Jump to a movement</h2>' + w.rows.map(function (r, i) {
+      if (r.skip) return '';
+      var v = weight(r, w);
+      return '<button class="pick' + (i === here ? ' cur' : '') + '" type="button" data-go="' + i + '"><span class="b">' + esc(r.name) + '<small>' + esc(scheme(r, w)) + '</small></span><span class="r">' + (v ? v.v : '') + '</span></button>';
+    }).join(''));
+    onStep(null, function (ri) { close(); settle(); enter(steps.findIndex(function (x) { return x.t !== 'rest' && x.r === +ri; })); });
+  }
+
+  function quit() {
+    open('<h2>End this workout?</h2><p>If you leave, it stays where you are and you can resume it.</p>' +
+      '<button class="big" type="button" data-go="no">Keep going</button><button class="alt" type="button" data-go="leave">Leave and resume later</button>' +
+      '<button class="alt" type="button" data-go="done">Finish and mark done</button><button class="alt" type="button" data-go="drop">Stop without saving</button>');
+    onStep(null, function (a) {
+      close(); if (a === 'no') return;
+      settle();
+      if (a === 'done') return finish();
+      if (a === 'leave') { if (S.run.held == null) pause(true); else S.run.pausedAt = Date.now(); } else S.run = null;
+      save(); stop(); show('plan'); renderPlan();
+    });
+  }
+
+  $('prevDay').onclick = function () { go(cur - 1); };
+  $('nextDay').onclick = function () { go(cur + 1); };
+  $('allBtn').onclick = allWorkouts;
+  $('setBtn').onclick = settings;
+  $('jumpBtn').onclick = jump;
+  $('quitBtn').onclick = quit;
+  $('undoDone').onclick = function () { delete S.done[W[cur].id]; save(); renderPlan(); };
+  $('finBtn').onclick = function () { cur = nextUp(); show('plan'); renderPlan(); };
+  $('startBtn').onclick = function () {
+    audioOn();
+    if (S.run && S.run.id === W[cur].id) return start(false);
+    askHolds(function () { start(true); });
+  };
+
+  /* ---------- Open ---------- */
+  cur = nextUp();
+  if (S.run) { var ri = W.findIndex(function (x) { return x.id === S.run.id; }); if (ri >= 0) cur = ri; else S.run = null; }
+  // The phone closed the app mid-workout: go straight back in.
+  if (S.run && S.run.held == null && Date.now() - S.run.begun < 4 * 36e5) start(false);
+  else { show('plan'); renderPlan(); }
+})();
+</script>
+</body>
+</html>

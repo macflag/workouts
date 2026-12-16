@@ -1,0 +1,11 @@
+# Workouts
+
+Strength and core workouts with a timer: what you are doing now, the rest
+countdown, and the movement coming up.
+
+- `plan.js` holds every workout: dates, sets, loads, hold times.
+- `index.html` is the app. Loads, reps, hold times and rest lengths changed in
+  the app are saved on that phone only.
+
+Built to be installed on an iPhone home screen: open the page in Safari, then
+Share → Add to Home Screen.
