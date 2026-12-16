@@ -371,8 +371,7 @@
     var h = '<p class="when">' + fmtDate(w.date, true) + ' · <b>' + (d ? 'Done in ' + d.mins + ' min' : away(w.date)) + '</b></p>' +
       '<h1>' + esc(w.title) + '</h1><div class="pills"><span class="pill">Week ' + w.week + ' of ' + w.of + '</span><span class="pill ph">' + w.phaseName + '</span>' +
       (w.rec && w.phase !== 'RECOVERY' ? '<span class="pill rec">Recovery</span>' : '') + (w.taper ? '<span class="pill tp">Taper</span>' : '') +
-      '<span class="pill">About ' + w.mins + ' min</span></div><p class="tip">' + esc(w.tip) + '</p>' +
-      (MUSIC.connected() && !S.how ? '<button class="alt" type="button" id="checkBtn" style="margin-top:12px">Run the sound check before your first workout</button>' : '') + '<ul class="rows">';
+      '<span class="pill">About ' + w.mins + ' min</span></div><p class="tip">' + esc(w.tip) + '</p><ul class="rows">';
     w.rows.forEach(function (r) {
       if (r.skip) { h += '<li class="skip"><span class="k">' + r.k + '</span><div class="b"><div class="n">' + esc(r.name) + '</div><div class="s">Skip</div></div></li>'; return; }
       var v = weight(r, w);
@@ -380,7 +379,6 @@
         (v ? '<div class="v">' + v.v + '<small>' + esc(v.s) + '</small></div>' : '') + '</li>';
     });
     $('card').innerHTML = h + '</ul>';
-    if ($('checkBtn')) $('checkBtn').onclick = function () { soundCheck(); };
     $('prevDay').disabled = cur === 0; $('nextDay').disabled = cur === W.length - 1;
     $('startBtn').textContent = running ? 'Resume workout' : d ? 'Do it again' : 'Start workout';
     $('undoDone').hidden = !d;
@@ -698,7 +696,7 @@
       '<h3>Sound and music</h3><div class="set"><div class="b">Timer sound</div><button class="pillbtn" type="button" data-go="test">Test</button><button class="pillbtn" type="button" data-go="sound">' + (S.sound ? 'On' : 'Off') + '</button></div>' +
       '<div class="set"><div class="b">Spotify<small>' + (!MUSIC.ready() ? 'Not set up yet' : MUSIC.connected() ? 'Connected' : MUSIC.pending() ? 'Waiting for you to sign in' : 'Not connected') + '</small></div>' +
       (!MUSIC.ready() ? '' : MUSIC.connected() ? '<button class="pillbtn" type="button" data-go="spout">Disconnect</button>' : (MUSIC.pending() ? '<button class="pillbtn" type="button" data-go="spcode">Enter code</button>' : '') + '<button class="pillbtn" type="button" data-go="spin">Connect</button>') + '</div>' +
-      (MUSIC.connected() ? '<div class="set"><div class="b">Timer over Spotify<small>' + (S.how ? WAYS[S.how] + (S.how === 'mix' ? '. Silent mode mutes them' : '') : 'Not checked yet') + '</small></div><button class="pillbtn" type="button" data-go="check">Sound check</button></div>'
+      (MUSIC.connected() ? '<div class="set"><div class="b">Timer over Spotify<small>' + (WAYS[S.how || 'mix'] + ((S.how || 'mix') === 'mix' ? '. Silent mode mutes them' : '')) + '</small></div><button class="pillbtn" type="button" data-go="check">Sound check</button></div>'
         : '<p class="when" style="font-weight:400">Beeps play over your music. Silent mode mutes them.</p>') +
       '<h3>Your changes</h3><div class="set"><div class="b">Loads, reps and hold times<small>Go back to what the plan says</small></div><button class="pillbtn" type="button" data-go="reset">Reset</button></div>' +
       '<button class="big" type="button" data-go="ok">Done</button>');
@@ -757,13 +755,13 @@
     open('<h2>Enter the code</h2><p>' + esc(msg || 'If Spotify’s page ended up in Safari, copy the code shown there and paste it here.') + '</p><input class="codebox" id="code" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Code"><button class="big" type="button" data-go="ok">Connect</button>');
     onStep(null, function () {
       var c = $('code').value; if (!c.trim()) return;
-      MUSIC.useCode(c).then(function () { close(); MUSIC.poll(); renderPlan(); soundCheck(); }, function (e) { enterCode('That didn’t work: ' + e.message + '. Start again with Connect in Settings.'); });
+      MUSIC.useCode(c).then(function () { close(); MUSIC.poll(); settings(); }, function (e) { enterCode('That didn’t work: ' + e.message + '. Start again with Connect in Settings.'); });
     });
   }
   function arrived(res) {
     paintMusic();
     if (!res) return;
-    if (res === 'ok') { MUSIC.poll(); if (!$('plan').hidden) renderPlan(); soundCheck(); return; }
+    if (res === 'ok') { MUSIC.poll(); settings(); return; }
     if (res === 'copy') {
       open('<h2>One more step</h2><p>Copy this code. Then open Workouts from your home screen, go to Settings, and tap Enter code.</p><input class="codebox" readonly id="code" aria-label="Code" value="' + esc(MUSIC.code) + '"><button class="big" type="button" data-go="copy">Copy code</button>');
       onStep(null, function (a, el) { navigator.clipboard.writeText(MUSIC.code).then(function () { el.textContent = 'Copied'; }, function () { $('code').select(); }); });
