@@ -4,6 +4,7 @@
 // A row: k = label on the card · sets · mode:
 //   reps  -> do the reps, tap Set done          hold -> timed hold
 //   time  -> one long countdown                 max  -> one all-out set, count typed in
+// No stretching or foam rolling in here: that is done with ROMWOD before and after.
 // Rows sharing a letter (C1 + C2) run back to back. `lift` rows take +/-10 lb, saved on the phone.
 (function () {
   'use strict';
@@ -14,7 +15,6 @@
   function hold(k, name, sets, key, o) { return Object.assign({ k: k, name: name, sets: sets, mode: 'hold', hold: key }, o); }
   function skip(k, name) { return { k: k, name: name, skip: true }; }
 
-  var FOAM = { k: '1', name: 'Foam roll + Therabody', sets: 1, mode: 'time', secs: 600, range: '8–10 min', note: 'Hamstrings, glutes, lower back, lats' };
   var PULL_NOTE = 'Stop 2–3 reps short. The first hip drive ends the set.';
 
   function finisher(letter, rounds) {
@@ -27,12 +27,11 @@
 
   function core(pullSets, off, optional) {
     return [
-      FOAM,
-      reps('2', 'Strict pull-ups', pullSets, 'pull', { note: PULL_NOTE }),
-      hold('3', 'Hollow hold', 3, 'hollow', { off: off }),
-      hold('4', 'Superman hold', 3, 'superman', { off: off }),
-      hold('5', 'Side plank + top-leg raise', 3, 'sideplank', { off: off, side: true }),
-      hold('6', 'Aero hold', optional || 1, 'aero', { range: '30–45 s', opt: true, note: 'Forearm plank, narrow elbows, flat back' })
+      reps('1', 'Strict pull-ups', pullSets, 'pull', { note: PULL_NOTE }),
+      hold('2', 'Hollow hold', 3, 'hollow', { off: off }),
+      hold('3', 'Superman hold', 3, 'superman', { off: off }),
+      hold('4', 'Side plank + top-leg raise', 3, 'sideplank', { off: off, side: true }),
+      hold('5', 'Aero hold', optional || 1, 'aero', { range: '30–45 s', opt: true, note: 'Forearm plank, narrow elbows, flat back' })
     ];
   }
 
@@ -53,11 +52,11 @@
     list.push(Object.assign({ id: date, date: date, title: title, week: week, of: of, phase: phase, phaseName: PHASE[phase] }, o));
   }
 
-  add('2026-12-18', 'Pull-ups + core', 9, 11, 'SPECIALTY', { mins: 35, rows: core(3, 0), tip: 'Hold last Friday’s times. No increase this week.' });
+  add('2026-12-18', 'Pull-ups + core', 9, 11, 'SPECIALTY', { mins: 25, rows: core(3, 0), tip: 'Hold last Friday’s times. No increase this week.' });
   add('2026-12-21', 'Strength + core finisher', 10, 11, 'SPECIALTY', { mins: 60, rows: monNow({ squat: 85, rdl: 165, row: 115, ohp: 95, bench: 15, rpe: '6', finisher: true }), tip: 'Maintenance week. Never to failure.' });
-  add('2026-12-25', 'Pull-ups + core', 10, 11, 'SPECIALTY', { mins: 35, rows: core(3, 0), tip: 'Christmas Day: move or skip.' });
+  add('2026-12-25', 'Pull-ups + core', 10, 11, 'SPECIALTY', { mins: 25, rows: core(3, 0), tip: 'Christmas Day: move or skip.' });
   add('2026-12-28', 'Strength + core finisher', 11, 11, 'SPECIALTY', { mins: 60, rec: true, rows: monNow({ rdl: 155, row: 105, ohp: 85, bench: 12, rpe: '5', opt: true }), tip: 'Recovery week. Light, or skip.' });
-  add('2027-01-01', 'Pull-ups + core', 11, 11, 'SPECIALTY', { mins: 35, rec: true, rows: core(3, 0), tip: 'New Year’s Day: move or skip. Hold last Friday’s times and reps.' });
+  add('2027-01-01', 'Pull-ups + core', 11, 11, 'SPECIALTY', { mins: 25, rec: true, rows: core(3, 0), tip: 'New Year’s Day: move or skip. Hold last Friday’s times and reps.' });
 
   // ---- "Unlimited Ride" block, Jan 4 - Apr 23, 2027 -------------------------------
   var START = Date.UTC(2027, 0, 4);
@@ -103,13 +102,13 @@
   }
 
   function friday(n) {
-    var off = HOLD[n], o = { mins: 35, rec: isRec(n), taper: n === 14 || n === 15 };
+    var off = HOLD[n], o = { mins: off > 20 ? 30 : 25, rec: isRec(n), taper: n === 14 || n === 15 };
     if (n === 15) {
-      o.mins = 15;
+      o.mins = 5;
       o.rows = [
-        Object.assign({}, FOAM, { range: '10 min' }), skip('2', 'Strict pull-ups'),
-        hold('3', 'Hollow hold', 1, 'hollow', { off: off, easy: true, note: 'Loosen up, no effort' }), skip('4', 'Superman hold'),
-        hold('5', 'Side plank + top-leg raise', 1, 'sideplank', { off: off, easy: true, side: true, note: 'Loosen up, no effort' }), skip('6', 'Aero hold')
+        skip('1', 'Strict pull-ups'),
+        hold('2', 'Hollow hold', 1, 'hollow', { off: off, easy: true, note: 'Loosen up, no effort' }), skip('3', 'Superman hold'),
+        hold('4', 'Side plank + top-leg raise', 1, 'sideplank', { off: off, easy: true, side: true, note: 'Loosen up, no effort' }), skip('5', 'Aero hold')
       ];
       o.tip = 'Night before the big ride. Loosen up, nothing hard.';
     } else {
