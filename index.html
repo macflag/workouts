@@ -131,6 +131,17 @@
   .next .v { font-size: 19px; font-weight: 800; text-align: right; flex-shrink: 0; }
   .next .v small { display: block; font-size: 13px; font-weight: 500; color: var(--muted); }
 
+  .music { flex-shrink: 0; display: flex; align-items: center; gap: 4px; margin: 0 16px; padding: 4px 4px 4px 14px; background: var(--panel); border-radius: 16px; }
+  .music .b { flex: 1; min-width: 0; }
+  .music .b p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .music .t { font-weight: 700; font-size: 15px; } .music .a { color: var(--muted); font-size: 13px; }
+  .music button { width: 48px; height: 48px; border-radius: 24px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .music button:active { background: var(--panel-2); }
+  .music svg { width: 24px; height: 24px; fill: currentColor; }
+  .seg { display: flex; gap: 8px; padding: 4px 0 12px; }
+  .seg button { flex: 1; min-height: 48px; border-radius: 14px; background: var(--panel-2); font-weight: 600; font-size: 16px; }
+  .seg button[aria-pressed=true] { background: var(--accent); color: var(--on); }
+  .codebox { width: 100%; min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: 16px ui-monospace, Menlo, monospace; padding: 10px 12px; -webkit-user-select: text; user-select: text; }
   .ctrl { flex-shrink: 0; display: flex; gap: 10px; padding: 8px 16px calc(env(safe-area-inset-bottom) + 12px); }
   .ctrl .big { flex: 1; min-height: 68px; margin: 0; }
   .rest .ctrl .big { background: var(--panel-2); color: var(--text); }
@@ -168,6 +179,7 @@
   .alt { display: block; width: 100%; min-height: 54px; border-radius: 16px; background: var(--panel-2); font-weight: 700; font-size: 17px; }
 
   @media (max-height: 700px) {
+    .ring { width: min(50vw, 24vh); } .time { font-size: 9vh; } .time.long { font-size: 7.5vh; }
     .now h2 { font-size: 25px; } .now .note { font-size: 14px; margin-top: 4px; }
     .loadrow .w b { font-size: 26px; } .ctrl .big, .step { min-height: 58px; }
   }
@@ -209,6 +221,12 @@
     <div class="now" id="now"></div>
     <div class="next" id="next"></div>
   </div>
+  <div class="music" id="music" hidden>
+    <div class="b"><p class="t" id="mTitle"></p><p class="a" id="mArtist"></p></div>
+    <button id="mPrev" type="button" aria-label="Previous song"><svg viewBox="0 0 24 24"><path d="M6 5h2.5v14H6zM20 5v14L9.5 12z"/></svg></button>
+    <button id="mPlay" type="button" aria-label="Play"><svg viewBox="0 0 24 24" id="mIco"></svg></button>
+    <button id="mNext" type="button" aria-label="Next song"><svg viewBox="0 0 24 24"><path d="M15.5 5H18v14h-2.5zM4 5v14l10.500-7z"/></svg></button>
+  </div>
   <div class="ctrl">
     <button class="step" id="backBtn" type="button"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Back</button>
     <button class="big" id="mainBtn" type="button"></button>
@@ -224,6 +242,7 @@
 <div class="shade" id="shade" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 
 <script src="plan.js"></script>
+<script src="music.js"></script>
 <script>
 (function () {
   'use strict';
@@ -233,7 +252,7 @@
 
   /* ---------- Saved on the phone ---------- */
   var REST = { heavy: 150, pair: 90, pull: 120, hold: 45, change: 15 };
-  var S = { rest: {}, sound: true, lift: {}, pull: [], hold: {}, done: {}, run: null };
+  var S = { rest: {}, sound: true, over: 'pause', lift: {}, pull: [], hold: {}, done: {}, run: null };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
   S.rest = Object.assign({}, REST, S.rest);
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
@@ -386,6 +405,7 @@
     r.i = Math.max(0, i); r.t0 = t0 || Date.now(); r.held = null; r.dur = stepDur(steps[r.i]); r.pausedAt = null;
     if (steps[r.i].t === 'max' && r.max == null) r.max = P.pullReps + 2;
     beeped = null; save(); renderPlay();
+    if (!soonCue()) quietOff();
   }
   function leaveStep() {
     var s = steps[S.run.i];
@@ -396,43 +416,47 @@
     var r = S.run;
     if (on && r.held == null) { r.held = Date.now() - r.t0; r.pausedAt = Date.now(); }
     else if (!on && r.held != null) { r.t0 = Date.now() - r.held; r.off += Date.now() - (r.pausedAt || Date.now()); r.held = null; r.pausedAt = null; }
-    save(); renderPlay();
+    if (on) quietOff();
+    beeped = null; save(); renderPlay();
   }
 
   function start(fresh) {
     w = W[cur]; steps = buildSteps(w);
     if (fresh || !S.run || S.run.id !== w.id) S.run = { id: w.id, i: 0, begun: Date.now(), off: 0, t0: Date.now(), dur: null, held: null };
-    audioOn(); wake(true); show('play');
+    audioOn(); wake(true); show('play'); MUSIC.poll(); polled = Date.now();
     if (S.run.i >= steps.length) S.run.i = 0;
     if (fresh) enter(0); else { beeped = null; renderPlay(); }
     clearInterval(ticker); ticker = setInterval(tick, 200);
   }
-  function stop() { clearInterval(ticker); ticker = null; wake(false); }
+  function stop() { clearInterval(ticker); ticker = null; wake(false); quietOff(1100); }
   function finish() {
     var ms = Date.now() - S.run.begun - S.run.off;
     S.done[w.id] = { at: Date.now(), mins: Math.max(1, Math.round(ms / 6e4)) };
-    S.run = null; save(); stop();
+    S.run = null; save(); tone(990, .16); tone(1320, .16, .2); tone(1760, .5, .4); stop();
     $('finTime').textContent = mmss(Math.round(ms / 1000));
     $('finWhat').textContent = w.title + ', ' + fmtDate(w.date);
-    show('finish'); tone(1320, .5);
+    show('finish');
   }
 
   function tick() {
     var r = S.run; if (!r) return;
     var ms = elapsedMs(), s = steps[r.i];
+    if (Date.now() - polled > 30000 && !MUSIC.held) { polled = Date.now(); MUSIC.poll(); }
     if (r.dur != null && r.held == null) {
-      var left = r.dur * 1000 - ms, sec = Math.ceil(left / 1000);
+      var left = r.dur * 1000 - ms, sec = Math.ceil(left / 1000), n = counts(s);
+      if (left > 0 && left <= n * 1000 + 1100) quietOn();
       if (left <= 0) {
         var late = -left > 2500, end = r.t0 + r.dur * 1000;
-        if (!late) { tone(1320, .45); flash(); }
+        if (!late) flash();
         if (r.i + 1 >= steps.length) return finish();
+        if (!late) tone(1320, .6);
         var nx = steps[r.i + 1];
         // Back from another app after the clock ran out: a set keeps its true time, a hold waits for you.
         enter(r.i + 1, late && (nx.t === 'reps' || nx.t === 'max') ? end : 0);
         if (late && (nx.t === 'hold' || nx.t === 'time')) pause(true);
         return;
       }
-      if (sec <= 3 && beeped !== sec) { beeped = sec; tone(880, .12); }
+      if (sec <= n && beeped !== sec) { beeped = sec; tone(880, .16); }
     }
     paintClock(ms);
   }
@@ -530,6 +554,7 @@
       r.dur = Math.max(Math.ceil(elapsedMs() / 1000) + 1, want);
     }
     beeped = null; save(); renderPlay();
+    if (!soonCue()) quietOff();
   }
   $('less').onclick = function () { nudge(-1); };
   $('more').onclick = function () { nudge(1); };
@@ -543,25 +568,72 @@
   };
 
   /* ---------- Sound, screen ---------- */
-  var ac;
-  function audioOn() {
+  /* Two ways to be heard over Spotify (S.over):
+       pause  Spotify is paused just before the timer sounds and started again after. Needs Spotify connected.
+       mix    the beeps play on top of the music.
+     On an iPhone a web app can't turn another app's volume down, so these are the choices. */
+  var ac, offTimer, loud = false, polled = 0;
+  function overMode() { return S.over === 'pause' && MUSIC.connected() && !MUSIC.blocked ? 'pause' : 'mix'; }
+  function session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {} }
+  function audioOn() { // call from a tap: iPhones only unlock sound that way
     if (!S.sound) return;
     try {
-      // "ambient" lets the beeps play over music instead of stopping it
-      if (navigator.audioSession) navigator.audioSession.type = 'ambient';
-      if (ac && ac.state === 'closed') ac = null;
+      if (!loud) session('ambient');
+      if (ac && ac.state !== 'running') { ac.close().catch(function () {}); ac = null; }
       ac = ac || new (window.AudioContext || window.webkitAudioContext)();
       if (ac.state !== 'running') ac.resume().catch(function () {});
     } catch (e) {}
   }
-  function tone(f, len) {
-    if (!S.sound || !ac || ac.state !== 'running') return;
-    var o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
-    o.frequency.value = f; o.connect(g); g.connect(ac.destination);
-    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.6, t + .015);
-    g.gain.setValueAtTime(.6, t + len * .7); g.gain.exponentialRampToValueAtTime(.0001, t + len);
-    o.start(t); o.stop(t + len + .02);
+  /* 3-2-1 before a rest ends. When the music stops for it, short holds and changeovers get one tone, so the music isn't chopped up. */
+  function counts(s) { return overMode() === 'mix' || s.t === 'time' || s.t === 'rest' && s.kind !== 'change' ? 3 : 0; }
+  function quietOn() {
+    clearTimeout(offTimer); offTimer = null;
+    if (loud || !S.sound || overMode() !== 'pause') return;
+    if (!MUSIC.hold()) return;
+    loud = true; session('playback'); // full volume, and not muted by silent mode
+    if (ac && ac.state !== 'running') ac.resume().catch(function () {});
   }
+  function quietOff(wait) {
+    if (!loud || offTimer) return;
+    offTimer = setTimeout(function () { offTimer = null; loud = false; session('ambient'); MUSIC.release(); }, wait || 750);
+  }
+  /* The next sound is only seconds away: leave the music off rather than blip it. */
+  function soonCue() {
+    var r = S.run; if (!loud || !r || r.dur == null || r.held != null) return false;
+    return r.dur - counts(steps[r.i]) - elapsedMs() / 1000 < 8;
+  }
+  function tone(f, len, at) {
+    if (!S.sound || !ac) return;
+    if (ac.state !== 'running') ac.resume().catch(function () {});
+    var t = ac.currentTime + (at || 0), g = ac.createGain(), peak = .9;
+    [[1, 'sine', .6], [2, 'sine', .25], [3, 'sine', .15]].forEach(function (p) { // overtones cut through better than a pure beep
+      var o = ac.createOscillator(), v = ac.createGain();
+      o.type = p[1]; o.frequency.value = f * p[0]; v.gain.value = p[2];
+      o.connect(v); v.connect(g); o.start(t); o.stop(t + len + .03);
+    });
+    g.connect(ac.destination);
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + .012);
+    g.gain.setValueAtTime(peak, t + len * .75); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+  }
+  function testSound() {
+    audioOn(); MUSIC.poll().then(function () {
+      quietOn();
+      setTimeout(function () { tone(880, .16); tone(880, .16, 1); tone(880, .16, 2); tone(1320, .6, 3); quietOff(3800); }, 1100);
+    });
+  }
+
+  /* ---------- Music bar ---------- */
+  function paintMusic() {
+    $('music').hidden = !MUSIC.connected();
+    $('mTitle').textContent = MUSIC.title || 'Spotify';
+    $('mArtist').textContent = MUSIC.note || (MUSIC.held ? 'Paused for the timer' : MUSIC.artist || (MUSIC.title ? '' : 'Nothing playing'));
+    $('mIco').innerHTML = MUSIC.playing ? '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' : '<path d="M7 4.500v15l12.500-7.500z"/>';
+    $('mPlay').setAttribute('aria-label', MUSIC.playing ? 'Pause music' : 'Play music');
+  }
+  MUSIC.change = paintMusic;
+  $('mPlay').onclick = function () { clearTimeout(offTimer); offTimer = null; loud = false; session('ambient'); MUSIC.toggle(); };
+  $('mNext').onclick = function () { MUSIC.skip(1); };
+  $('mPrev').onclick = function () { MUSIC.skip(-1); };
   function flash() { var p = $('play'); p.classList.remove('flash'); void p.offsetWidth; p.classList.add('flash'); }
   function wake(on) {
     if (!on) { if (lock) lock.release().catch(function () {}); lock = null; return; }
@@ -569,7 +641,8 @@
   }
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) return;
-    if (S.run && ticker) { wake(true); audioOn(); tick(); }
+    MUSIC.poll();
+    if (S.run && ticker) { wake(true); if (ac && ac.state !== 'running') ac.resume().catch(function () {}); tick(); }
     else if (!$('plan').hidden) renderPlan();
   });
 
@@ -607,7 +680,11 @@
   function settings() {
     var R = [['heavy', 'Front squat, deadlift, press', 15], ['pair', 'After a pair of lifts', 15], ['pull', 'Pull-ups', 15], ['hold', 'Between holds and rounds', 5], ['change', 'Switching sides or movements', 5]];
     open('<h2>Settings</h2><h3>Rest times</h3>' + R.map(function (r) { return stepper(r[0], r[1], '', mmss(S.rest[r[0]])); }).join('') +
-      '<h3>Sound</h3><div class="set"><div class="b">Beeps<small>The phone’s silent mode mutes them</small></div><button class="pillbtn" type="button" data-go="sound">' + (S.sound ? 'On' : 'Off') + '</button></div>' +
+      '<h3>Sound and music</h3><div class="set"><div class="b">Timer sound</div><button class="pillbtn" type="button" data-go="test">Test</button><button class="pillbtn" type="button" data-go="sound">' + (S.sound ? 'On' : 'Off') + '</button></div>' +
+      '<div class="set"><div class="b">Spotify<small>' + (!MUSIC.ready() ? 'Not set up yet' : MUSIC.connected() ? 'Connected' : MUSIC.pending() ? 'Waiting for you to sign in' : 'Not connected') + '</small></div>' +
+      (!MUSIC.ready() ? '' : MUSIC.connected() ? '<button class="pillbtn" type="button" data-go="spout">Disconnect</button>' : (MUSIC.pending() ? '<button class="pillbtn" type="button" data-go="spcode">Enter code</button>' : '') + '<button class="pillbtn" type="button" data-go="spin">Connect</button>') + '</div>' +
+      (MUSIC.connected() ? '<div class="set"><div class="b">When the timer sounds</div></div><div class="seg"><button type="button" data-go="over-pause" aria-pressed="' + (S.over === 'pause') + '">Pause the music</button><button type="button" data-go="over-mix" aria-pressed="' + (S.over === 'mix') + '">Play over it</button></div>'
+        : '<p class="when" style="font-weight:400">Beeps play over your music. Silent mode mutes them.</p>') +
       '<h3>Your changes</h3><div class="set"><div class="b">Loads, reps and hold times<small>Go back to what the plan says</small></div><button class="pillbtn" type="button" data-go="reset">Reset</button></div>' +
       '<button class="big" type="button" data-go="ok">Done</button>');
     onStep(function (id, d) {
@@ -615,11 +692,36 @@
       S.rest[id] = Math.max(5, Math.min(600, S.rest[id] + d * by)); save(); return mmss(S.rest[id]);
     }, function (go, el) {
       if (go === 'sound') { S.sound = !S.sound; save(); el.textContent = S.sound ? 'On' : 'Off'; if (S.sound) { audioOn(); setTimeout(function () { tone(880, .15); }, 150); } }
+      else if (go === 'test') testSound();
+      else if (go === 'spin') MUSIC.login();
+      else if (go === 'spout') { MUSIC.logout(); settings(); }
+      else if (go === 'spcode') enterCode();
+      else if (go.slice(0, 5) === 'over-') { S.over = go.slice(5); save(); var top = $('sheet').scrollTop; settings(); $('sheet').scrollTop = top; }
       else if (go === 'reset') {
         if (el.dataset.sure) { S.lift = {}; S.pull = []; S.hold = {}; save(); el.textContent = 'Done'; el.disabled = true; renderPlan(); }
         else { el.dataset.sure = 1; el.textContent = 'Tap again to reset'; }
       } else close();
     });
+  }
+
+  /* iPhones sometimes finish a sign-in in Safari instead of the app. Then the code is carried over by hand. */
+  function enterCode(msg) {
+    open('<h2>Enter the code</h2><p>' + esc(msg || 'If Spotify’s page ended up in Safari, copy the code shown there and paste it here.') + '</p><input class="codebox" id="code" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Code"><button class="big" type="button" data-go="ok">Connect</button>');
+    onStep(null, function () {
+      var c = $('code').value; if (!c.trim()) return;
+      MUSIC.useCode(c).then(function () { close(); MUSIC.poll(); settings(); }, function (e) { enterCode('That didn’t work: ' + e.message + '. Start again with Connect in Settings.'); });
+    });
+  }
+  function arrived(res) {
+    paintMusic();
+    if (!res) return;
+    if (res === 'ok') { MUSIC.poll(); settings(); return; }
+    if (res === 'copy') {
+      open('<h2>One more step</h2><p>Copy this code. Then open Workouts from your home screen, go to Settings, and tap Enter code.</p><input class="codebox" readonly id="code" aria-label="Code" value="' + esc(MUSIC.code) + '"><button class="big" type="button" data-go="copy">Copy code</button>');
+      onStep(null, function (a, el) { navigator.clipboard.writeText(MUSIC.code).then(function () { el.textContent = 'Copied'; }, function () { $('code').select(); }); });
+      return;
+    }
+    open('<h2>Spotify</h2><p>' + esc(res) + '</p><button class="big" type="button" data-go="ok">OK</button>'); onStep(null, close);
   }
 
   function allWorkouts() {
@@ -670,6 +772,8 @@
   };
 
   /* ---------- Open ---------- */
+  MUSIC.arrive().then(arrived);
+  MUSIC.poll();
   cur = nextUp();
   if (S.run) { var ri = W.findIndex(function (x) { return x.id === S.run.id; }); if (ri >= 0) cur = ri; else S.run = null; }
   // The phone closed the app mid-workout: go straight back in.
