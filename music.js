@@ -2,7 +2,7 @@
 // Uses Spotify's Web API with the PKCE sign-in, so there is no secret here. The client ID is not one.
 window.MUSIC = (function () {
   'use strict';
-  var CLIENT_ID = ''; // from developer.spotify.com/dashboard
+  var CLIENT_ID = 'f98ee0b93fcc4df5a8b9abf634173e57'; // from developer.spotify.com/dashboard
   var HOME = location.origin + location.pathname.replace(/index\.html$/, '');
   var SCOPE = 'user-read-playback-state user-modify-playback-state';
   var KEY = 'workouts.spotify';
