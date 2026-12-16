@@ -251,10 +251,13 @@
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
   /* ---------- Saved on the phone ---------- */
-  var REST = { heavy: 150, pair: 90, pull: 120, hold: 45, change: 15 };
+  /* Seconds. Lifts: set = between sets, setup = added on top when the next movement is a new one, swap = between two
+     paired lifts. Core: side = switching sides, move = to the next hold, round = between rounds. */
+  var REST = { set: 120, setup: 30, swap: 0, side: 5, move: 10, round: 30 };
   var S = { rest: {}, sound: true, how: '', lift: {}, pull: [], hold: {}, done: {}, run: null };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
-  S.rest = Object.assign({}, REST, S.rest);
+  Object.keys(REST).forEach(function (k) { REST[k] = S.rest[k] != null ? S.rest[k] : REST[k]; });
+  S.rest = REST;
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
 
   /* A change made on one day holds from that day on, until it is changed again. */
@@ -329,33 +332,28 @@
     });
     return out;
   }
-  function restKind(w, g) {
-    var rs = g.items.map(function (i) { return w.rows[i]; });
-    if (rs.some(function (r) { return r.reps === 'pull' || r.mode === 'max'; })) return 'pull';
-    if (rs.some(function (r) { return r.mode === 'hold'; })) return 'hold';
-    if (rs[0].mode === 'time') return 'change';
-    return rs.length > 1 ? 'pair' : 'heavy';
-  }
   function buildSteps(w) {
     var st = [], gs = groups(w);
-    gs.forEach(function (g) {
-      var rk = restKind(w, g), holds = rk === 'hold';
+    function rest(kinds, label, ri, core) { st.push({ t: 'rest', kinds: kinds, label: label, r: ri, core: core }); }
+    gs.forEach(function (g, gi) {
+      var first = w.rows[g.items[0]], core = first.mode === 'hold', last = g.items[g.items.length - 1];
       var n = Math.max.apply(null, g.items.map(function (i) { return w.rows[i].sets; }));
       for (var s = 1; s <= n; s++) {
         g.items.forEach(function (ri, x) {
           var r = w.rows[ri], sides = r.side ? ['Left', 'Right'] : [''];
           sides.forEach(function (sd, y) {
-            if (y) st.push({ t: 'rest', kind: 'change', label: 'Switch sides', r: ri });
+            if (y) rest(['side'], 'Switch sides', ri, true);
             st.push({ t: r.mode, r: ri, set: s, side: sd });
           });
-          if (holds && x < g.items.length - 1) st.push({ t: 'rest', kind: 'change', label: 'Get ready', r: ri });
+          if (x < g.items.length - 1) rest([core ? 'move' : 'swap'], 'Get ready', ri, core);
         });
-        st.push({ t: 'rest', kind: rk, label: rk === 'change' ? 'Get ready' : 'Rest', r: g.items[g.items.length - 1] });
+        if (s < n) rest([core ? 'round' : 'set'], 'Rest', last, core);
+        else if (gi < gs.length - 1) rest(core ? ['move'] : first.mode === 'time' ? ['setup'] : ['set', 'setup'], core || first.mode === 'time' ? 'Get ready' : 'Rest + set up', last, core);
       }
     });
-    st.pop(); // nothing to rest for after the last set
     return st;
   }
+  function restSecs(s) { return s.kinds.reduce(function (t, k) { return t + S.rest[k]; }, 0); }
 
   /* ---------- Plan page ---------- */
   var cur = 0;
@@ -394,13 +392,15 @@
 
   function elapsedMs() { var r = S.run; return r.held != null ? r.held : Date.now() - r.t0; }
   function stepDur(s) {
-    if (s.t === 'rest') return S.rest[s.kind];
+    if (s.t === 'rest') return restSecs(s);
     if (s.t === 'hold') return holdSecs(w.rows[s.r]);
     if (s.t === 'time') return w.rows[s.r].secs;
     return null;
   }
   function enter(i, t0) {
     var r = S.run;
+    var by = i < r.i ? -1 : 1;
+    while (i > 0 && i < steps.length && steps[i].t === 'rest' && !restSecs(steps[i])) i += by;
     if (i >= steps.length) return finish();
     r.i = Math.max(0, i); r.t0 = t0 || Date.now(); r.held = null; r.dur = stepDur(steps[r.i]); r.pausedAt = null;
     if (steps[r.i].t === 'max' && r.max == null) r.max = P.pullReps + 2;
@@ -490,7 +490,7 @@
     $('of').textContent = r.dur != null ? 'of ' + mmss(r.dur) : 'set time';
 
     // buttons either side of the clock: length of this rest, or of this hold
-    var adj = rest ? 15 : s.t === 'hold' ? 5 : 0;
+    var adj = rest ? (s.core ? 5 : 15) : s.t === 'hold' ? 5 : 0;
     ['less', 'more'].forEach(function (id, k) {
       var b = $(id); b.style.visibility = adj ? '' : 'hidden';
       b.innerHTML = (k ? '+' : '−') + adj + '<small>sec</small>';
@@ -549,7 +549,7 @@
   function settle() { var r = S.run; if (r.pausedAt) { r.off += Date.now() - r.pausedAt; r.pausedAt = null; } }
   function nudge(dir) {
     var r = S.run, s = steps[r.i];
-    if (s.t === 'rest') r.dur = Math.max(Math.ceil(elapsedMs() / 1000) + 1, r.dur + dir * 15);
+    if (s.t === 'rest') r.dur = Math.max(Math.ceil(elapsedMs() / 1000) + 1, r.dur + dir * (s.core ? 5 : 15));
     else if (s.t === 'hold') {
       var row = w.rows[s.r], was = holdSecs(row), want = Math.max(5, was + dir * 5);
       if (!row.easy) S.hold[row.hold] = want - (row.off || 0);
@@ -691,8 +691,10 @@
   }
 
   function settings() {
-    var R = [['heavy', 'Front squat, deadlift, press', 15], ['pair', 'After a pair of lifts', 15], ['pull', 'Pull-ups', 15], ['hold', 'Between holds and rounds', 5], ['change', 'Switching sides or movements', 5]];
-    open('<h2>Settings</h2><h3>Rest times</h3>' + R.map(function (r) { return stepper(r[0], r[1], '', mmss(S.rest[r[0]])); }).join('') +
+    var R = { set: ['Between sets', '', 15], setup: ['Extra to set up the next lift', 'Added to the rest above', 15], swap: ['Between two paired lifts', 'Like push-ups into rows', 15],
+      side: ['Switching sides', '', 5], move: ['Next movement', '', 5], round: ['Between rounds', '', 5] };
+    var show = function (k) { return S.rest[k] ? mmss(S.rest[k]) : 'None'; }, list = function (ks) { return ks.map(function (k) { return stepper(k, R[k][0], R[k][1], show(k)); }).join(''); };
+    open('<h2>Settings</h2><h3>Rest: lifts and pull-ups</h3>' + list(['set', 'setup', 'swap']) + '<h3>Rest: core holds</h3>' + list(['side', 'move', 'round']) +
       '<h3>Sound and music</h3><div class="set"><div class="b">Timer sound</div><button class="pillbtn" type="button" data-go="test">Test</button><button class="pillbtn" type="button" data-go="sound">' + (S.sound ? 'On' : 'Off') + '</button></div>' +
       '<div class="set"><div class="b">Spotify<small>' + (!MUSIC.ready() ? 'Not set up yet' : MUSIC.connected() ? 'Connected' : MUSIC.pending() ? 'Waiting for you to sign in' : 'Not connected') + '</small></div>' +
       (!MUSIC.ready() ? '' : MUSIC.connected() ? '<button class="pillbtn" type="button" data-go="spout">Disconnect</button>' : (MUSIC.pending() ? '<button class="pillbtn" type="button" data-go="spcode">Enter code</button>' : '') + '<button class="pillbtn" type="button" data-go="spin">Connect</button>') + '</div>' +
@@ -701,8 +703,7 @@
       '<h3>Your changes</h3><div class="set"><div class="b">Loads, reps and hold times<small>Go back to what the plan says</small></div><button class="pillbtn" type="button" data-go="reset">Reset</button></div>' +
       '<button class="big" type="button" data-go="ok">Done</button>');
     onStep(function (id, d) {
-      var by = R.find(function (r) { return r[0] === id; })[2];
-      S.rest[id] = Math.max(5, Math.min(600, S.rest[id] + d * by)); save(); return mmss(S.rest[id]);
+      S.rest[id] = Math.max(0, Math.min(600, S.rest[id] + d * R[id][2])); save(); return show(id);
     }, function (go, el) {
       if (go === 'sound') { S.sound = !S.sound; save(); el.textContent = S.sound ? 'On' : 'Off'; if (S.sound) { audioOn(); setTimeout(function () { tone(880, .15); }, 150); } }
       else if (go === 'test') testSound();
