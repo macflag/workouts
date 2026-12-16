@@ -10,7 +10,7 @@ window.MUSIC = (function () {
   try { T = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
   function save() { try { localStorage.setItem(KEY, JSON.stringify(T)); } catch (e) {} }
 
-  var M = { playing: false, title: '', artist: '', device: null, seen: 0, note: '', held: false, blocked: false, change: function () {} };
+  var M = { playing: false, title: '', artist: '', device: null, seen: 0, note: '', held: false, blocked: false, log: [], change: function () {} };
   var waitUntil = 0;
   var seq = 0; // goes up with every command, so a slow answer to an older question is ignored
 
@@ -64,9 +64,11 @@ window.MUSIC = (function () {
     if (!T.rt) throw new Error('not connected');
     if (Date.now() < waitUntil) { var w = new Error('waiting'); w.status = 429; throw w; }
     await fresh();
+    var t0 = Date.now();
     var r = await fetch('https://api.spotify.com/v1/me/player' + path, {
       method: method, headers: Object.assign({ Authorization: 'Bearer ' + T.at }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined
     });
+    M.log.push((path.split('?')[0].slice(1) || 'status') + ' ' + r.status + ' ' + (Date.now() - t0) + 'ms'); M.log = M.log.slice(-14);
     if (r.status === 401 && !again) { T.exp = 0; return api(method, path, body, true); }
     if (r.status === 204 || r.status === 202) return null;
     var text = await r.text(), j = null;
@@ -87,7 +89,7 @@ window.MUSIC = (function () {
     var mine = seq, s;
     try { s = await api('GET', ''); } catch (e) { return; }
     if (mine !== seq || M.held) return; // something newer happened while we asked
-    M.seen = Date.now();
+    M.seen = Date.now(); M.log.push(s ? (s.is_playing ? 'playing' : 'paused') : 'no player');
     if (s && s.item) {
       M.playing = !!s.is_playing; M.title = s.item.name; if (M.playing && !M.blocked) M.note = '';
       M.artist = (s.item.artists || []).map(function (a) { return a.name; }).join(', ') || (s.item.show && s.item.show.name) || '';
@@ -118,25 +120,28 @@ window.MUSIC = (function () {
   M.skip = function (dir) { seq++; quiet(api('POST', dir > 0 ? '/next' : '/previous')).then(function () { M.playing = true; setTimeout(M.poll, 700); }); };
 
   /* ---------- Out of the timer's way ---------- */
-  M.hold = function () { // true if there is music to put back afterwards
-    if (M.held) return true;
-    if (!T.rt || !M.playing || M.blocked) return false;
-    M.held = true; seq++; M.change(); quiet(api('PUT', '/pause')); return true;
+  /* An iPhone puts Spotify to sleep a few seconds after it stops, and a sleeping Spotify can't be started from here.
+     So: stop it for about a second, ask for it back at once, and keep asking while it is still awake. */
+  M.hold = function (ask) { // ask = tell Spotify to pause; otherwise the phone's sound is being taken over anyway
+    if (!T.rt || !M.playing || M.blocked || M.held) return false;
+    M.held = true; seq++; M.change(); if (ask) quiet(api('PUT', '/pause')); return true;
   };
   M.release = function () {
     if (!M.held) return;
     M.held = false; seq++; M.change();
-    var mine = seq;
-    var lost = function () { if (mine === seq) { M.playing = false; M.note = 'Spotify didn’t restart. Tap play.'; M.change(); } };
-    play().then(function () {
-      // check it really came back; ask once more if not
-      setTimeout(async function () {
-        if (mine !== seq) return;
-        await M.poll();
-        if (mine !== seq || M.playing) return;
-        play().then(function () { setTimeout(M.poll, 1200); }, lost);
-      }, 1500);
-    }, function () { setTimeout(function () { if (mine === seq) play().catch(lost); }, 1000); });
+    var mine = seq, tries = 0;
+    (function again() {
+      tries++;
+      play().catch(function () {}).then(function () {
+        setTimeout(async function () {
+          if (mine !== seq) return;
+          await M.poll();
+          if (mine !== seq || M.playing) return;
+          if (tries < 4) return again();
+          M.note = 'Spotify didn’t restart. Press play in Spotify.'; M.change();
+        }, 700);
+      });
+    })();
   };
   return M;
 })();

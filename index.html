@@ -242,7 +242,7 @@
 <div class="shade" id="shade" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 
 <script src="plan.js?v=2"></script>
-<script src="music.js?v=2"></script>
+<script src="music.js?v=3"></script>
 <script>
 (function () {
   'use strict';
@@ -252,7 +252,7 @@
 
   /* ---------- Saved on the phone ---------- */
   var REST = { heavy: 150, pair: 90, pull: 120, hold: 45, change: 15 };
-  var S = { rest: {}, sound: true, over: 'pause', lift: {}, pull: [], hold: {}, done: {}, run: null };
+  var S = { rest: {}, sound: true, how: '', lift: {}, pull: [], hold: {}, done: {}, run: null };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
   S.rest = Object.assign({}, REST, S.rest);
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
@@ -371,7 +371,8 @@
     var h = '<p class="when">' + fmtDate(w.date, true) + ' · <b>' + (d ? 'Done in ' + d.mins + ' min' : away(w.date)) + '</b></p>' +
       '<h1>' + esc(w.title) + '</h1><div class="pills"><span class="pill">Week ' + w.week + ' of ' + w.of + '</span><span class="pill ph">' + w.phaseName + '</span>' +
       (w.rec && w.phase !== 'RECOVERY' ? '<span class="pill rec">Recovery</span>' : '') + (w.taper ? '<span class="pill tp">Taper</span>' : '') +
-      '<span class="pill">About ' + w.mins + ' min</span></div><p class="tip">' + esc(w.tip) + '</p><ul class="rows">';
+      '<span class="pill">About ' + w.mins + ' min</span></div><p class="tip">' + esc(w.tip) + '</p>' +
+      (MUSIC.connected() && !S.how ? '<button class="alt" type="button" id="checkBtn" style="margin-top:12px">Run the sound check before your first workout</button>' : '') + '<ul class="rows">';
     w.rows.forEach(function (r) {
       if (r.skip) { h += '<li class="skip"><span class="k">' + r.k + '</span><div class="b"><div class="n">' + esc(r.name) + '</div><div class="s">Skip</div></div></li>'; return; }
       var v = weight(r, w);
@@ -379,6 +380,7 @@
         (v ? '<div class="v">' + v.v + '<small>' + esc(v.s) + '</small></div>' : '') + '</li>';
     });
     $('card').innerHTML = h + '</ul>';
+    if ($('checkBtn')) $('checkBtn').onclick = function () { soundCheck(); };
     $('prevDay').disabled = cur === 0; $('nextDay').disabled = cur === W.length - 1;
     $('startBtn').textContent = running ? 'Resume workout' : d ? 'Do it again' : 'Start workout';
     $('undoDone').hidden = !d;
@@ -405,7 +407,7 @@
     r.i = Math.max(0, i); r.t0 = t0 || Date.now(); r.held = null; r.dur = stepDur(steps[r.i]); r.pausedAt = null;
     if (steps[r.i].t === 'max' && r.max == null) r.max = P.pullReps + 2;
     beeped = null; save(); renderPlay();
-    if (!soonCue()) quietOff();
+    quietOff();
   }
   function leaveStep() {
     var s = steps[S.run.i];
@@ -444,14 +446,14 @@
     if (awake && (r.held != null || r.dur == null) && Date.now() - Math.max(touched, r.held != null ? 0 : r.t0) > IDLE) wake(false);
     if (Date.now() - polled > 30000 && !MUSIC.held) { polled = Date.now(); MUSIC.poll(); }
     if (r.dur != null && r.held == null) {
-      var left = r.dur * 1000 - ms, sec = Math.ceil(left / 1000), n = counts(s);
-      if (left > 0 && left <= n * 1000 + 4500 && !MUSIC.playing && overMode() === 'pause' && Date.now() - polled > 6000) { polled = Date.now(); MUSIC.poll(); }
-      if (left > 0 && left <= n * 1000 + 1100) quietOn();
+      var left = r.dur * 1000 - ms, sec = Math.ceil(left / 1000), n = 3;
+      if (left > 0 && left <= 7500 && !MUSIC.playing && MUSIC.connected() && Date.now() - polled > 6000) { polled = Date.now(); MUSIC.poll(); }
+      if (left > 0) quietOn(left, how());
       if (left <= 0) {
         var late = -left > 2500, end = r.t0 + r.dur * 1000;
         if (!late) flash();
         if (r.i + 1 >= steps.length) return finish();
-        if (!late) tone(1320, .6);
+        if (!late) tone(1320, .55);
         var nx = steps[r.i + 1];
         // Back from another app after the clock ran out: a set keeps its true time, a hold waits for you.
         enter(r.i + 1, late && (nx.t === 'reps' || nx.t === 'max') ? end : 0);
@@ -556,7 +558,7 @@
       r.dur = Math.max(Math.ceil(elapsedMs() / 1000) + 1, want);
     }
     beeped = null; save(); renderPlay();
-    if (!soonCue()) quietOff();
+    quietOff();
   }
   $('less').onclick = function () { nudge(-1); };
   $('more').onclick = function () { nudge(1); };
@@ -570,12 +572,15 @@
   };
 
   /* ---------- Sound, screen ---------- */
-  /* Two ways to be heard over Spotify (S.over):
-       pause  Spotify is paused just before the timer sounds and started again after. Needs Spotify connected.
-       mix    the beeps play on top of the music.
-     On an iPhone a web app can't turn another app's volume down, so these are the choices. */
+  /* Ways to be heard over Spotify. An iPhone web app can't turn another app down, and which of these a phone
+     accepts is only known by trying, so the sound check tries them in this order and S.how keeps the first that works.
+       take   take over the phone's sound for the long beep, then ask Spotify to play again. Beats silent mode.
+       pause  ask Spotify to pause for the long beep, then to play again.
+       mix    play on top of the music. Muted by silent mode.
+     The 3-2-1 always plays on top, so the music only stops for about a second. */
   var ac, offTimer, loud = false, polled = 0;
-  function overMode() { return S.over === 'pause' && MUSIC.connected() && !MUSIC.blocked ? 'pause' : 'mix'; }
+  var WAYS = { take: 'Music stops for a second', pause: 'Spotify pauses for a second', mix: 'Beeps play over the music' }, ORDER = ['take', 'pause', 'mix'];
+  function how() { return MUSIC.connected() && !MUSIC.blocked && S.how || 'mix'; }
   function session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {} }
   function audioOn() { // call from a tap: iPhones only unlock sound that way
     if (!S.sound) return;
@@ -586,24 +591,20 @@
       if (ac.state !== 'running') ac.resume().catch(function () {});
     } catch (e) {}
   }
-  /* 3-2-1 before a rest ends. When the music stops for it, short holds and changeovers get one tone, so the music isn't chopped up. */
-  function counts(s) { return overMode() === 'mix' || s.t === 'time' || s.t === 'rest' && s.kind !== 'change' ? 3 : 0; }
-  function quietOn() {
+  function quietOn(left, way) {
+    if (loud || !S.sound || left > 4200) return;
+    if (MUSIC.playing) {
+      if (way === 'mix' || left > (way === 'take' ? 500 : 1000) || !MUSIC.hold(way === 'pause')) return;
+      loud = true; if (way === 'take') session('playback');
+    } else if (MUSIC.connected() && Date.now() - MUSIC.seen < 10000) { // Spotify just confirmed nothing is on: nothing to protect
+      loud = true; session('playback');
+    } else return;
     clearTimeout(offTimer); offTimer = null;
-    if (loud || !S.sound || overMode() !== 'pause') return;
-    // No music on: take over the sound anyway so silent mode can't mute it, but only if Spotify just confirmed it.
-    if (!MUSIC.hold() && (MUSIC.playing || Date.now() - MUSIC.seen > 10000)) return;
-    loud = true; session('playback'); // full volume, and not muted by silent mode
     if (ac && ac.state !== 'running') ac.resume().catch(function () {});
   }
   function quietOff(wait) {
     if (!loud || offTimer) return;
-    offTimer = setTimeout(function () { offTimer = null; loud = false; session('ambient'); MUSIC.release(); }, wait || 750);
-  }
-  /* The next sound is only seconds away: leave the music off rather than blip it. */
-  function soonCue() {
-    var r = S.run; if (!loud || !r || r.dur == null || r.held != null) return false;
-    return r.dur - counts(steps[r.i]) - elapsedMs() / 1000 < 8;
+    offTimer = setTimeout(function () { offTimer = null; loud = false; session('ambient'); MUSIC.release(); }, wait || 580);
   }
   function tone(f, len, at) {
     if (!S.sound || !ac) return;
@@ -618,12 +619,16 @@
     g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + .012);
     g.gain.setValueAtTime(peak, t + len * .75); g.gain.exponentialRampToValueAtTime(.0001, t + len);
   }
-  function testSound() {
-    audioOn(); MUSIC.poll().then(function () {
-      quietOn();
-      setTimeout(function () { tone(880, .16); tone(880, .16, 1); tone(880, .16, 2); tone(1320, .6, 3); quietOff(3800); }, 1100);
-    });
+  /* 3-2-1 and the long beep, exactly as at the end of a rest. */
+  function demo(way, then) {
+    var end = Date.now() + 3100, said = 4, t = setInterval(function () {
+      var left = end - Date.now(), sec = Math.ceil(left / 1000);
+      if (left <= 0) { clearInterval(t); tone(1320, .55); quietOff(); if (then) setTimeout(then, 5500); return; }
+      if (sec <= 3 && sec < said) { said = sec; tone(880, .16); }
+      quietOn(left, way);
+    }, 100);
   }
+  function testSound() { audioOn(); MUSIC.poll().then(function () { demo(how()); }); }
 
   /* ---------- Music bar ---------- */
   function paintMusic() {
@@ -693,7 +698,7 @@
       '<h3>Sound and music</h3><div class="set"><div class="b">Timer sound</div><button class="pillbtn" type="button" data-go="test">Test</button><button class="pillbtn" type="button" data-go="sound">' + (S.sound ? 'On' : 'Off') + '</button></div>' +
       '<div class="set"><div class="b">Spotify<small>' + (!MUSIC.ready() ? 'Not set up yet' : MUSIC.connected() ? 'Connected' : MUSIC.pending() ? 'Waiting for you to sign in' : 'Not connected') + '</small></div>' +
       (!MUSIC.ready() ? '' : MUSIC.connected() ? '<button class="pillbtn" type="button" data-go="spout">Disconnect</button>' : (MUSIC.pending() ? '<button class="pillbtn" type="button" data-go="spcode">Enter code</button>' : '') + '<button class="pillbtn" type="button" data-go="spin">Connect</button>') + '</div>' +
-      (MUSIC.connected() ? '<div class="set"><div class="b">When the timer sounds</div></div><div class="seg"><button type="button" data-go="over-pause" aria-pressed="' + (S.over === 'pause') + '">Pause the music</button><button type="button" data-go="over-mix" aria-pressed="' + (S.over === 'mix') + '">Play over it</button></div>'
+      (MUSIC.connected() ? '<div class="set"><div class="b">Timer over Spotify<small>' + (S.how ? WAYS[S.how] + (S.how === 'mix' ? '. Silent mode mutes them' : '') : 'Not checked yet') + '</small></div><button class="pillbtn" type="button" data-go="check">Sound check</button></div>'
         : '<p class="when" style="font-weight:400">Beeps play over your music. Silent mode mutes them.</p>') +
       '<h3>Your changes</h3><div class="set"><div class="b">Loads, reps and hold times<small>Go back to what the plan says</small></div><button class="pillbtn" type="button" data-go="reset">Reset</button></div>' +
       '<button class="big" type="button" data-go="ok">Done</button>');
@@ -706,7 +711,7 @@
       else if (go === 'spin') MUSIC.login();
       else if (go === 'spout') { MUSIC.logout(); settings(); }
       else if (go === 'spcode') enterCode();
-      else if (go.slice(0, 5) === 'over-') { S.over = go.slice(5); save(); var top = $('sheet').scrollTop; settings(); $('sheet').scrollTop = top; }
+      else if (go === 'check') soundCheck();
       else if (go === 'reset') {
         if (el.dataset.sure) { S.lift = {}; S.pull = []; S.hold = {}; save(); el.textContent = 'Done'; el.disabled = true; renderPlan(); }
         else { el.dataset.sure = 1; el.textContent = 'Tap again to reset'; }
@@ -714,18 +719,51 @@
     });
   }
 
+  /* Try each way of being heard over Spotify on this phone and keep the first that works. */
+  function soundCheck(i, res, stopped) {
+    i = i || 0; res = res || {};
+    var tab = /iPhone|iPad/.test(navigator.userAgent) && navigator.standalone === false;
+    if (tab) { open('<h2>Open Workouts from its icon</h2><p>You’re in Safari, where the beeps always stop your music. Add Workouts to your home screen, open it from there, and run the sound check again.</p><button class="big" type="button" data-go="ok">OK</button>'); onStep(null, close); return; }
+    var way = ORDER[i];
+    open('<h2>Sound check ' + (i + 1) + ' of ' + ORDER.length + '</h2><p id="say">' + (stopped ? 'Start your music again in Spotify, then come back here.' : i ? 'Next one. Make sure your music is playing.' : 'Start a song in Spotify, then come back here. Set your volume and silent mode the way you have them when you train.') +
+      '</p><button class="big" type="button" data-go="run">Play the beeps</button><a class="alt" style="display:flex;align-items:center;justify-content:center;color:inherit;text-decoration:none" href="spotify:">Open Spotify</a>');
+    onStep(null, function (a, el) {
+      el.disabled = true; audioOn();
+      MUSIC.poll().then(function () {
+        if (!MUSIC.playing) { $('say').textContent = 'Spotify isn’t playing. Start a song there, then come back here.'; el.disabled = false; return; }
+        $('say').textContent = 'Listen: three short beeps, then a long one…'; MUSIC.log = [];
+        demo(way, function () {
+          var log = MUSIC.log.join(', ');
+          open('<h2>What happened?</h2><p>Think about the long beep at the end.</p><button class="alt" type="button" data-go="ok">Heard it, and music is playing</button><button class="alt" type="button" data-go="stuck">Heard it, but music stayed off</button><button class="alt" type="button" data-go="silent">Didn’t hear the long beep</button>');
+          onStep(null, function (ans) {
+            res[way] = ans + ' (' + log + ')';
+            if (ans === 'ok') { S.how = way; save(); return checked(res, way); }
+            if (i + 1 < ORDER.length) return soundCheck(i + 1, res, ans === 'stuck' || !MUSIC.playing);
+            S.how = 'mix'; save(); checked(res, '');
+          });
+        });
+      });
+    });
+  }
+  function checked(res, way) {
+    open('<h2>' + (way ? 'That works' : 'None of them worked') + '</h2><p>' + (way ? 'The timer is set to: ' + WAYS[way].toLowerCase() + '.' : 'Turn silent mode off and run it again. If it still fails, send Claude a screenshot of this.') + '</p>' +
+      '<p style="font-size:13px;word-break:break-word">' + ORDER.filter(function (k) { return res[k]; }).map(function (k) { return k + ': ' + esc(res[k]); }).join('<br>') + '</p>' +
+      (way ? '' : '<button class="big" type="button" data-go="again">Run it again</button>') + '<button class="' + (way ? 'big' : 'alt') + '" type="button" data-go="ok">Done</button>');
+    onStep(null, function (a) { if (a === 'again') soundCheck(); else { close(); renderPlan(); } });
+  }
+
   /* iPhones sometimes finish a sign-in in Safari instead of the app. Then the code is carried over by hand. */
   function enterCode(msg) {
     open('<h2>Enter the code</h2><p>' + esc(msg || 'If Spotify’s page ended up in Safari, copy the code shown there and paste it here.') + '</p><input class="codebox" id="code" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Code"><button class="big" type="button" data-go="ok">Connect</button>');
     onStep(null, function () {
       var c = $('code').value; if (!c.trim()) return;
-      MUSIC.useCode(c).then(function () { close(); MUSIC.poll(); settings(); }, function (e) { enterCode('That didn’t work: ' + e.message + '. Start again with Connect in Settings.'); });
+      MUSIC.useCode(c).then(function () { close(); MUSIC.poll(); renderPlan(); soundCheck(); }, function (e) { enterCode('That didn’t work: ' + e.message + '. Start again with Connect in Settings.'); });
     });
   }
   function arrived(res) {
     paintMusic();
     if (!res) return;
-    if (res === 'ok') { MUSIC.poll(); settings(); return; }
+    if (res === 'ok') { MUSIC.poll(); if (!$('plan').hidden) renderPlan(); soundCheck(); return; }
     if (res === 'copy') {
       open('<h2>One more step</h2><p>Copy this code. Then open Workouts from your home screen, go to Settings, and tap Enter code.</p><input class="codebox" readonly id="code" aria-label="Code" value="' + esc(MUSIC.code) + '"><button class="big" type="button" data-go="copy">Copy code</button>');
       onStep(null, function (a, el) { navigator.clipboard.writeText(MUSIC.code).then(function () { el.textContent = 'Copied'; }, function () { $('code').select(); }); });
