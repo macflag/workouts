@@ -1,5 +1,5 @@
 // The training plan. Everything the app shows comes from here.
-// Rules: the vault's FTP Build Plan page. Change a load, date or set count here and the app follows.
+// Change a load, date or set count here and the app follows.
 //
 // A row: k = label on the card · sets · mode:
 //   reps  -> do the reps, tap Set done          hold -> timed hold
