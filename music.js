@@ -10,7 +10,7 @@ window.MUSIC = (function () {
   try { T = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
   function save() { try { localStorage.setItem(KEY, JSON.stringify(T)); } catch (e) {} }
 
-  var M = { playing: false, title: '', artist: '', device: null, note: '', held: false, blocked: false, change: function () {} };
+  var M = { playing: false, title: '', artist: '', device: null, seen: 0, note: '', held: false, blocked: false, change: function () {} };
   var waitUntil = 0;
   var seq = 0; // goes up with every command, so a slow answer to an older question is ignored
 
@@ -87,6 +87,7 @@ window.MUSIC = (function () {
     var mine = seq, s;
     try { s = await api('GET', ''); } catch (e) { return; }
     if (mine !== seq || M.held) return; // something newer happened while we asked
+    M.seen = Date.now();
     if (s && s.item) {
       M.playing = !!s.is_playing; M.title = s.item.name; if (M.playing && !M.blocked) M.note = '';
       M.artist = (s.item.artists || []).map(function (a) { return a.name; }).join(', ') || (s.item.show && s.item.show.name) || '';

@@ -441,9 +441,11 @@
   function tick() {
     var r = S.run; if (!r) return;
     var ms = elapsedMs(), s = steps[r.i];
+    if (awake && (r.held != null || r.dur == null) && Date.now() - Math.max(touched, r.held != null ? 0 : r.t0) > IDLE) wake(false);
     if (Date.now() - polled > 30000 && !MUSIC.held) { polled = Date.now(); MUSIC.poll(); }
     if (r.dur != null && r.held == null) {
       var left = r.dur * 1000 - ms, sec = Math.ceil(left / 1000), n = counts(s);
+      if (left > 0 && left <= n * 1000 + 4500 && !MUSIC.playing && overMode() === 'pause' && Date.now() - polled > 6000) { polled = Date.now(); MUSIC.poll(); }
       if (left > 0 && left <= n * 1000 + 1100) quietOn();
       if (left <= 0) {
         var late = -left > 2500, end = r.t0 + r.dur * 1000;
@@ -467,7 +469,7 @@
     $('time').classList.toggle('long', txt.length > 4);
     var p = d == null ? 0 : Math.max(0, Math.min(100, 100 - ms / d / 10));
     $('arc').style.strokeDasharray = p + ' 100'; $('arc').style.opacity = p > .3 ? 1 : 0;
-    $('total').textContent = mmss(Math.floor((Date.now() - r.begun - r.off - (r.pausedAt ? Date.now() - r.pausedAt : 0)) / 1000)) + ' total';
+    $('total').textContent = mmss(Math.floor((Date.now() - r.begun - r.off - (r.pausedAt ? Date.now() - r.pausedAt : 0)) / 1000)) + ' total' + (cantLock ? ' · screen may lock' : '');
   }
 
   function nextWork(i) { for (; i < steps.length; i++) if (steps[i].t !== 'rest') return i; return -1; }
@@ -589,7 +591,8 @@
   function quietOn() {
     clearTimeout(offTimer); offTimer = null;
     if (loud || !S.sound || overMode() !== 'pause') return;
-    if (!MUSIC.hold()) return;
+    // No music on: take over the sound anyway so silent mode can't mute it, but only if Spotify just confirmed it.
+    if (!MUSIC.hold() && (MUSIC.playing || Date.now() - MUSIC.seen > 10000)) return;
     loud = true; session('playback'); // full volume, and not muted by silent mode
     if (ac && ac.state !== 'running') ac.resume().catch(function () {});
   }
@@ -635,10 +638,17 @@
   $('mNext').onclick = function () { MUSIC.skip(1); };
   $('mPrev').onclick = function () { MUSIC.skip(-1); };
   function flash() { var p = $('play'); p.classList.remove('flash'); void p.offsetWidth; p.classList.add('flash'); }
+  /* The screen stays on from Start to the end of the workout. Ten minutes paused, or on one set, with no
+     tap means it was forgotten: let the phone lock as usual. Any tap turns it back on. */
+  var IDLE = 10 * 6e4, touched = 0, awake = false, cantLock = false;
   function wake(on) {
+    awake = on;
     if (!on) { if (lock) lock.release().catch(function () {}); lock = null; return; }
-    if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { lock = l; }, function () {});
+    touched = Date.now();
+    if (!navigator.wakeLock) { cantLock = true; return; }
+    navigator.wakeLock.request('screen').then(function (l) { cantLock = false; if (awake) lock = l; else l.release().catch(function () {}); }, function () { cantLock = true; });
   }
+  document.addEventListener('pointerdown', function () { touched = Date.now(); if (S.run && ticker && !awake) wake(true); });
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) return;
     MUSIC.poll();
