@@ -860,6 +860,7 @@
   cur = back ? runCard() : landing();
   show('plan'); renderPlan();
   if (back) askHolds(function () { start(false); });
+  if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(function () {}); // opens with no signal
 })();
 </script>
 </body>
