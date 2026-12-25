@@ -398,8 +398,9 @@
   var w, steps, ticker, beeped, lock;
 
   /* The big button changes its meaning in place, so the second half of a double tap would land on the next thing.
-     For half a second after a change it doesn't move you on. Pause and Resume always answer at once. */
-  var changed = 0, opened = 0; // when the step last changed or resumed, when the last sheet opened
+     For half a second after a change it doesn't move you on, and at the start of a hold it doesn't pause it.
+     Resume, and the pause button at the top, always answer at once. */
+  var entered = 0, changed = 0, opened = 0; // when the step last changed, when it changed or resumed, when the last sheet opened
   function soon(t) { var ms = Date.now() - t; return ms >= 0 && ms < 500; }
 
   function elapsedMs() { var r = S.run; return r.held != null ? r.held : Date.now() - r.t0; }
@@ -416,7 +417,7 @@
     if (i >= steps.length) return finish();
     r.i = Math.max(0, i); r.t0 = t0 || Date.now(); r.held = null; r.dur = stepDur(steps[r.i]); r.pausedAt = null;
     if (steps[r.i].t === 'max' && r.max == null) r.max = P.pullReps + 2;
-    beeped = null; changed = Date.now(); save(); renderPlay();
+    beeped = null; entered = changed = Date.now(); save(); renderPlay();
     quietOff();
   }
   /* The max test starts prefilled: Set done keeps the number shown, any other way out only one you changed. */
@@ -557,7 +558,7 @@
     audioOn();
     var r = S.run, s = steps[r.i];
     if (r.held != null) return pause(false);
-    if (s.t === 'hold' || s.t === 'time') return pause(true);
+    if (s.t === 'hold' || s.t === 'time') { if (!soon(entered)) pause(true); return; }
     if (!soon(changed)) forward();
   };
   $('skipBtn').onclick = function () { audioOn(); settle(); leaveStep(); enter(S.run.i + 1); };
