@@ -260,16 +260,16 @@
   S.rest = REST;
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
 
-  /* A change made on one day holds from that day on, until it is changed again. */
+  /* A change made on one day holds from that day on, until the next change. Later ones are kept, in date order. */
   function dated(arr, date, dflt) {
     var v = dflt;
     (arr || []).forEach(function (e) { if (e.from <= date) v = e.v; });
     return v;
   }
   function setDated(arr, date, v) {
-    arr = (arr || []).filter(function (e) { return e.from < date; });
+    arr = (arr || []).filter(function (e) { return e.from !== date; });
     arr.push({ from: date, v: v });
-    return arr;
+    return arr.sort(function (a, b) { return a.from < b.from ? -1 : 1; });
   }
 
   function loadOf(r, w) { return Math.max(P.bar, Math.min(P.bar + 2 * sum(P.plates), r.load + dated(S.lift[r.lift], w.date, 0))); }
@@ -295,7 +295,8 @@
   function mmss(s) { s = Math.max(0, s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
   function secs(s) { return s < 60 || s % 60 && s < 100 ? s + ' s' : mmss(s); }
   function fmtDate(d, long) { return new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: long ? 'long' : 'short', month: 'short', day: 'numeric' }); }
-  function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function dayOf(ms) { var d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function today() { return dayOf(Date.now()); }
   function away(d) {
     var n = Math.round((new Date(d + 'T12:00:00') - new Date(today() + 'T12:00:00')) / 864e5);
     return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : n > 1 ? 'In ' + n + ' days' : -n + ' days ago';
@@ -356,15 +357,20 @@
   function restSecs(s) { return s.kinds.reduce(function (t, k) { return t + S.rest[k]; }, 0); }
 
   /* ---------- Plan page ---------- */
-  var cur = 0;
+  var cur = 0, day; // the card on screen, and the date it was drawn
   function nextUp() {
     var t = today(), i = W.findIndex(function (w) { return w.date >= t && !S.done[w.id]; });
     return i < 0 ? W.length - 1 : i;
   }
+  function runCard() { return W.findIndex(function (w) { return w.id === S.run.id; }); }
+  function workedToday() { var r = S.run; return dayOf(Math.max(r.begun || 0, r.t0 || 0, r.pausedAt || 0)) === today(); }
+  /* The card to open on: a paused workout only on the day you last worked on it, otherwise the next one due. */
+  function landing() { return S.run && workedToday() ? runCard() : nextUp(); }
   function show(id) { ['plan', 'play', 'finish'].forEach(function (v) { $(v).hidden = v !== id; }); }
 
   function renderPlan() {
     var w = W[cur], d = S.done[w.id], running = S.run && S.run.id === w.id;
+    day = today();
     document.body.dataset.phase = w.phase;
     var h = '<p class="when">' + fmtDate(w.date, true) + ' · <b>' + (d ? 'Done in ' + d.mins + ' min' : away(w.date)) + '</b></p>' +
       '<h1>' + esc(w.title) + '</h1><div class="pills"><span class="pill">Week ' + w.week + ' of ' + w.of + '</span><span class="pill ph">' + w.phaseName + '</span>' +
@@ -387,8 +393,14 @@
      S.run = { id, i, begun, off, t0, dur, held }
        t0   when this step started (ms)     dur  its length in seconds, null = counts up
        held ms already on the clock while paused, null = running
-       off  ms spent paused in total, kept out of the workout time */
+       off  ms spent paused in total, kept out of the workout time
+       max  the number in the pull-up max test     maxSet  true once you changed it */
   var w, steps, ticker, beeped, lock;
+
+  /* The big button changes its meaning in place, so the second half of a double tap would land on the next thing.
+     For half a second after a change it doesn't move you on. Pause and Resume always answer at once. */
+  var changed = 0, opened = 0; // when the step last changed or resumed, when the last sheet opened
+  function soon(t) { var ms = Date.now() - t; return ms >= 0 && ms < 500; }
 
   function elapsedMs() { var r = S.run; return r.held != null ? r.held : Date.now() - r.t0; }
   function stepDur(s) {
@@ -404,18 +416,19 @@
     if (i >= steps.length) return finish();
     r.i = Math.max(0, i); r.t0 = t0 || Date.now(); r.held = null; r.dur = stepDur(steps[r.i]); r.pausedAt = null;
     if (steps[r.i].t === 'max' && r.max == null) r.max = P.pullReps + 2;
-    beeped = null; save(); renderPlay();
+    beeped = null; changed = Date.now(); save(); renderPlay();
     quietOff();
   }
-  function leaveStep() {
-    var s = steps[S.run.i];
-    if (s.t === 'max') S.pull = setDated(S.pull, w.date, Math.max(3, S.run.max - 3));
+  /* The max test starts prefilled: Set done keeps the number shown, any other way out only one you changed. */
+  function leaveStep(done) {
+    var r = S.run;
+    if (steps[r.i].t === 'max' && (done || r.maxSet)) S.pull = setDated(S.pull, w.date, Math.max(3, r.max - 3));
   }
-  function forward() { leaveStep(); enter(S.run.i + 1); }
+  function forward() { leaveStep(true); enter(S.run.i + 1); }
   function pause(on) {
     var r = S.run;
     if (on && r.held == null) { r.held = Date.now() - r.t0; r.pausedAt = Date.now(); }
-    else if (!on && r.held != null) { r.t0 = Date.now() - r.held; r.off += Date.now() - (r.pausedAt || Date.now()); r.held = null; r.pausedAt = null; }
+    else if (!on && r.held != null) { r.t0 = Date.now() - r.held; r.off += Date.now() - (r.pausedAt || Date.now()); r.held = null; r.pausedAt = null; changed = Date.now(); }
     if (on) quietOff();
     beeped = null; save(); renderPlay();
   }
@@ -425,14 +438,19 @@
     if (fresh || !S.run || S.run.id !== w.id) S.run = { id: w.id, i: 0, begun: Date.now(), off: 0, t0: Date.now(), dur: null, held: null };
     audioOn(); wake(true); show('play'); MUSIC.poll(); polled = Date.now();
     if (S.run.i >= steps.length) S.run.i = 0;
-    if (fresh) enter(0); else { beeped = null; renderPlay(); }
+    if (fresh) enter(0);
+    else {
+      var r = S.run, s = steps[r.i];
+      if (s.t === 'hold' && r.dur == null) r.dur = Math.max(Math.ceil(elapsedMs() / 1000) + 1, stepDur(s)); // its time was only just given
+      beeped = null; renderPlay();
+    }
     clearInterval(ticker); ticker = setInterval(tick, 200);
   }
   function stop() { clearInterval(ticker); ticker = null; wake(false); quietOff(1100); }
   function finish() {
     var ms = Date.now() - S.run.begun - S.run.off;
     S.done[w.id] = { at: Date.now(), mins: Math.max(1, Math.round(ms / 6e4)) };
-    S.run = null; save(); tone(990, .16); tone(1320, .16, .2); tone(1760, .5, .4); stop();
+    S.run = null; day = today(); changed = Date.now(); save(); tone(990, .16); tone(1320, .16, .2); tone(1760, .5, .4); stop();
     $('finTime').textContent = mmss(Math.round(ms / 1000));
     $('finWhat').textContent = w.title + ', ' + fmtDate(w.date);
     show('finish');
@@ -540,9 +558,9 @@
     var r = S.run, s = steps[r.i];
     if (r.held != null) return pause(false);
     if (s.t === 'hold' || s.t === 'time') return pause(true);
-    forward();
+    if (!soon(changed)) forward();
   };
-  $('skipBtn').onclick = function () { audioOn(); settle(); enter(S.run.i + 1); };
+  $('skipBtn').onclick = function () { audioOn(); settle(); leaveStep(); enter(S.run.i + 1); };
   $('backBtn').onclick = function () { settle(); enter(S.run.i - 1); };
   $('pauseBtn').onclick = function () { pause(S.run.held == null); };
   /* Moving on while paused: count that pause before the clock resets. */
@@ -565,7 +583,7 @@
     var up = b.dataset.act[0] === '+' ? 1 : -1, what = b.dataset.act.slice(1), r = S.run, i = nextWork(r.i), row = w.rows[steps[i].r];
     if (what === 'lb') { var to = loadOf(row, w) + up * 10; if (to >= P.bar && to <= P.bar + 2 * sum(P.plates)) S.lift[row.lift] = setDated(S.lift[row.lift], w.date, to - row.load); }
     if (what === 'rep') S.pull = setDated(S.pull, w.date, Math.max(1, pullReps(w) + up));
-    if (what === 'max') r.max = Math.max(0, r.max + up);
+    if (what === 'max') { r.max = Math.max(0, r.max + up); r.maxSet = true; }
     save(); renderPlay();
   };
 
@@ -655,12 +673,14 @@
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) return;
     MUSIC.poll();
-    if (S.run && ticker) { wake(true); if (ac && ac.state !== 'running') ac.resume().catch(function () {}); tick(); }
+    var busy = S.run && ticker && (S.run.held == null || workedToday());
+    if (!busy && day !== today()) { close(); if (ticker) stop(); cur = landing(); show('plan'); renderPlan(); } // a new day: what is next now?
+    else if (S.run && ticker) { wake(true); if (ac && ac.state !== 'running') ac.resume().catch(function () {}); tick(); }
     else if (!$('plan').hidden) renderPlan();
   });
 
   /* ---------- Sheets ---------- */
-  function open(html) { $('sheet').innerHTML = html; $('shade').hidden = false; $('sheet').scrollTop = 0; }
+  function open(html) { opened = Date.now(); $('sheet').innerHTML = html; $('shade').hidden = false; $('sheet').scrollTop = 0; }
   function close() { $('shade').hidden = true; $('sheet').onclick = null; }
   $('shade').onclick = function (e) { if (e.target === $('shade')) close(); };
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
@@ -677,17 +697,29 @@
     };
   }
 
-  /* Hold times that aren't on record: ask once, before the first workout that needs them. */
+  /* Hold times that aren't on record: ask once, before the first workout that needs them, and again after a Reset. */
   function askHolds(then) {
+    var r = S.run && S.run.id === W[cur].id ? S.run : null; // resuming
     var need = W[cur].rows.filter(function (r) { return r.mode === 'hold' && holdBase(r.hold) == null; });
     if (!need.length) return then();
     var val = {}; need.forEach(function (r) { val[r.hold] = 45; });
     open('<h2>How long are you holding these today?</h2><p>The cards only say “week 1 + 25 s”, so the app needs the real number once. It adds the planned 5 s a week from here.</p>' +
-      need.map(function (r) { return stepper(r.hold, r.name, '', '45 s'); }).join('') + '<button class="big" type="button" data-go="ok">Save and start</button>');
+      need.map(function (r) { return stepper(r.hold, r.name, '', '45 s'); }).join('') + '<button class="big" type="button" data-go="ok">Save and ' + (r ? 'resume' : 'start') + '</button>');
     onStep(function (id, d) { val[id] = Math.max(10, val[id] + d * 5); return val[id] + ' s'; }, function () {
+      if (soon(opened)) return;
       need.forEach(function (r) { S.hold[r.hold] = (r.easy ? val[r.hold] * 2 : val[r.hold]) - (r.off || 0); });
+      var s = r && buildSteps(W[cur])[r.i];
+      if (s && need.indexOf(W[cur].rows[s.r]) >= 0 && s.t === 'hold') r.dur = null; // paused in one of them: it takes the new time
       save(); close(); then();
     });
+  }
+
+  /* Only one workout can be paused at a time. */
+  function askDrop(then) {
+    var p = W[runCard()];
+    open('<h2>Drop the paused workout?</h2><p>' + esc(p.title) + ', ' + fmtDate(p.date) + ', is paused. If you start this one, you can’t resume it.</p>' +
+      '<button class="big" type="button" data-go="keep">Keep the paused one</button><button class="alt" type="button" data-go="drop">Drop it and start this one</button>');
+    onStep(null, function (a) { if (soon(opened)) return; close(); if (a === 'drop') then(); });
   }
 
   function settings() {
@@ -788,7 +820,7 @@
       var v = weight(r, w);
       return '<button class="pick' + (i === here ? ' cur' : '') + '" type="button" data-go="' + i + '"><span class="b">' + esc(r.name) + '<small>' + esc(scheme(r, w)) + '</small></span><span class="r">' + (v ? v.v : '') + '</span></button>';
     }).join(''));
-    onStep(null, function (ri) { close(); settle(); enter(steps.findIndex(function (x) { return x.t !== 'rest' && x.r === +ri; })); });
+    onStep(null, function (ri) { close(); settle(); leaveStep(); enter(steps.findIndex(function (x) { return x.t !== 'rest' && x.r === +ri; })); });
   }
 
   function quit() {
@@ -798,7 +830,7 @@
     onStep(null, function (a) {
       close(); if (a === 'no') return;
       settle();
-      if (a === 'done') return finish();
+      if (a === 'done') { leaveStep(); return finish(); }
       if (a === 'leave') { if (S.run.held == null) pause(true); else S.run.pausedAt = Date.now(); } else S.run = null;
       save(); stop(); show('plan'); renderPlan();
     });
@@ -811,21 +843,23 @@
   $('jumpBtn').onclick = jump;
   $('quitBtn').onclick = quit;
   $('undoDone').onclick = function () { delete S.done[W[cur].id]; save(); renderPlan(); };
-  $('finBtn').onclick = function () { cur = nextUp(); show('plan'); renderPlan(); };
+  $('finBtn').onclick = function () { if (soon(changed)) return; cur = nextUp(); show('plan'); renderPlan(); };
   $('startBtn').onclick = function () {
     audioOn();
-    if (S.run && S.run.id === W[cur].id) return start(false);
-    askHolds(function () { start(true); });
+    var other = S.run && S.run.id !== W[cur].id, fresh = !S.run || other;
+    var begin = function () { askHolds(function () { start(fresh); }); };
+    if (other) askDrop(begin); else begin();
   };
 
   /* ---------- Open ---------- */
   MUSIC.arrive().then(arrived);
   MUSIC.poll();
-  cur = nextUp();
-  if (S.run) { var ri = W.findIndex(function (x) { return x.id === S.run.id; }); if (ri >= 0) cur = ri; else S.run = null; }
+  if (S.run && runCard() < 0) S.run = null;
   // The phone closed the app mid-workout: go straight back in.
-  if (S.run && S.run.held == null && Date.now() - S.run.begun < 4 * 36e5) start(false);
-  else { show('plan'); renderPlan(); }
+  var back = S.run && S.run.held == null && Date.now() - S.run.begun - (S.run.off || 0) < 4 * 36e5;
+  cur = back ? runCard() : landing();
+  show('plan'); renderPlan();
+  if (back) askHolds(function () { start(false); });
 })();
 </script>
 </body>
