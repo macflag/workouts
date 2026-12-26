@@ -6,6 +6,7 @@
 //   time  -> one long countdown                 max  -> one all-out set, count typed in
 // No stretching or foam rolling in here: that is done with ROMWOD before and after.
 // Rows sharing a letter (C1 + C2) run back to back. `lift` rows take +/-10 lb, saved on the phone.
+// Core holds run as rounds only when they share a letter (B1, B2, B3).
 (function () {
   'use strict';
 
@@ -27,11 +28,11 @@
 
   function core(pullSets, off, optional) {
     return [
-      reps('1', 'Strict pull-ups', pullSets, 'pull', { note: PULL_NOTE }),
-      hold('2', 'Hollow hold', 3, 'hollow', { off: off }),
-      hold('3', 'Superman hold', 3, 'superman', { off: off }),
-      hold('4', 'Side plank + top-leg raise', 3, 'sideplank', { off: off, side: true }),
-      hold('5', 'Aero hold', optional || 1, 'aero', { range: '30–45 s', opt: true, note: 'Forearm plank, narrow elbows, flat back' })
+      reps('A', 'Strict pull-ups', pullSets, 'pull', { note: PULL_NOTE }),
+      hold('B1', 'Hollow hold', 3, 'hollow', { off: off }),
+      hold('B2', 'Superman hold', 3, 'superman', { off: off }),
+      hold('B3', 'Side plank + top-leg raise', 3, 'sideplank', { off: off, side: true }),
+      hold('C', 'Aero hold', optional || 1, 'aero', { range: '30–45 s', opt: true, note: 'Forearm plank, narrow elbows, flat back' })
     ];
   }
 
@@ -106,9 +107,9 @@
     if (n === 15) {
       o.mins = 5;
       o.rows = [
-        skip('1', 'Strict pull-ups'),
-        hold('2', 'Hollow hold', 1, 'hollow', { off: off, easy: true, note: 'Loosen up, no effort' }), skip('3', 'Superman hold'),
-        hold('4', 'Side plank + top-leg raise', 1, 'sideplank', { off: off, easy: true, side: true, note: 'Loosen up, no effort' }), skip('5', 'Aero hold')
+        skip('A', 'Strict pull-ups'),
+        hold('B1', 'Hollow hold', 1, 'hollow', { off: off, easy: true, note: 'Loosen up, no effort' }), skip('B2', 'Superman hold'),
+        hold('B3', 'Side plank + top-leg raise', 1, 'sideplank', { off: off, easy: true, side: true, note: 'Loosen up, no effort' }), skip('C', 'Aero hold')
       ];
       o.tip = 'Night before the big ride. Loosen up, nothing hard.';
     } else {
